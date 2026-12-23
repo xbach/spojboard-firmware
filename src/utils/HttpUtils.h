@@ -10,10 +10,11 @@
 //
 // Pass it to http.begin(client, url); it must outlive the request/retry cycle.
 //
-// Why a subclass and not a one-time setup call: WiFiClientSecure::stop() zeroes
-// its TLS context, bundle hook included, and HTTPClient calls stop() between
-// attempts. A client configured once would verify the first connection and then
-// fail every retry, so the bundle is attached on each connect.
+// Why a subclass and not a setup call at each use: no request can be made
+// without the bundle, and requireValidDates() needs a check after the handshake.
+// The bundle is attached on each connect, so it does not depend on what
+// WiFiClientSecure::stop() keeps. Since Arduino core 3.3.9 it keeps the bundle;
+// earlier cores cleared it.
 //
 // The clock is not needed for this check. The framework's mbedTLS is built
 // without MBEDTLS_HAVE_TIME_DATE, so it does not look at validity dates, and a

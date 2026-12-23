@@ -14,6 +14,7 @@ All notable changes to SpojBoard firmware will be documented in this file.
 - An update that cannot be installed now says why, instead of "Download or installation failed"
 
 ### Changed
+- Updated the ESP32 platform the firmware is built on (Arduino core 3.3.7 to 3.3.13), with network and web server fixes
 - Every internet connection (departures, weather, ticker, updates) checks the server's certificate. On a network that replaces certificates, for example some company networks, they do not load
 - Checking for updates needs the current time, so it does not work until the clock is set over NTP. Departures do not depend on this
 - The web interface installs only files from the latest SpojBoard release. To install any other build, use the manual upload

@@ -33,7 +33,7 @@ class DeviceWebServer : public WebServer
   public:
     using WebServer::WebServer;
 
-    // Each request starts without form fields.
+    // Each request starts without form fields. The core does this too since 3.3.12.
     void dropUnfinishedForm()
     {
         delete[] _postArgs;

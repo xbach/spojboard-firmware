@@ -30,7 +30,7 @@ jobs:
     - name: Install PlatformIO
       run: |
         python -m pip install --upgrade pip
-        pip install 'platformio==6.1.18'
+        pip install 'platformio==6.2.0'
 
     - name: Run host-native tests
       run: pio test -e native
@@ -45,12 +45,12 @@ jobs:
     # and the dev machine build the same firmware. Until r8 they did not: a clean
     # runner resolved the bare name "espressif32" to platformio/espressif32 7.0.1
     # (Arduino core 2.0.17) while the dev machine used the pioarduino fork
-    # (Arduino core 3.3.7). Fail loudly if that ever drifts apart again.
+    # (Arduino core 3.x). Fail loudly if that ever drifts apart again.
     - name: Verify pinned toolchain
       run: |
         pio pkg list -e matrixportal_s3 2>&1 | tee /tmp/pkgs.txt
-        if ! grep -q 'framework-arduinoespressif32 @ 3.3.7' /tmp/pkgs.txt; then
-          echo "::error::Expected Arduino core 3.3.7; toolchain resolution has drifted."
+        if ! grep -q 'framework-arduinoespressif32 @ 3.3.13' /tmp/pkgs.txt; then
+          echo "::error::Expected Arduino core 3.3.13; toolchain resolution has drifted."
           exit 1
         fi
 
