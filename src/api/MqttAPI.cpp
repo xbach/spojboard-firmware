@@ -1,8 +1,10 @@
 #include "MqttAPI.h"
+#include "MqttFields.h"
 #include "../utils/Logger.h"
 #include "../network/WiFiManager.h"
 #include <Arduino.h>
 #include <WiFi.h>
+#include <climits>
 
 // ============================================================================
 // Static Members
@@ -424,22 +426,18 @@ bool MqttAPI::parseResponse(const Config& config, Departure* tempDepartures, int
         memset(&dep, 0, sizeof(dep));
 
         // Extract line number (required)
-        const char* line = getJsonField(depObj, config.mqttFieldLine, "");
-        if (strlen(line) == 0)
+        if (!readTextField(depObj, config.mqttFieldLine, dep.line, sizeof(dep.line)))
         {
             continue; // Skip if no line number
         }
-        strlcpy(dep.line, line, sizeof(dep.line));
         stripSpaces(dep.line);
         stripBrackets(dep.line);
 
         // Extract destination (required)
-        const char* dest = getJsonField(depObj, config.mqttFieldDestination, "");
-        if (strlen(dest) == 0)
+        if (!readTextField(depObj, config.mqttFieldDestination, dep.destination, sizeof(dep.destination)))
         {
             continue; // Skip if no destination
         }
-        strlcpy(dep.destination, dest, sizeof(dep.destination));
 
         // Apply destination shortening (like GolemioAPI)
         shortenDestination(dep.destination);
@@ -448,10 +446,10 @@ bool MqttAPI::parseResponse(const Config& config, Departure* tempDepartures, int
         if (config.mqttUseEtaMode)
         {
             // ETA Mode: Read ETA field directly (minutes)
-            dep.eta = getJsonFieldInt(depObj, config.mqttFieldEta, -1);
-            if (dep.eta < 0)
+            // The upper limit keeps the ETA in seconds within an int
+            if (!readIntField(depObj, config.mqttFieldEta, 0, INT_MAX / 60, dep.eta))
             {
-                continue; // Skip if no ETA
+                continue; // Skip if no usable ETA
             }
 
             // Synthesize departureTime for recalculation compatibility
@@ -460,11 +458,12 @@ bool MqttAPI::parseResponse(const Config& config, Departure* tempDepartures, int
         else
         {
             // Timestamp Mode: Read timestamp field (unix seconds)
-            dep.departureTime = getJsonFieldInt(depObj, config.mqttFieldTimestamp, 0);
-            if (dep.departureTime == 0)
+            int timestamp;
+            if (!readIntField(depObj, config.mqttFieldTimestamp, 1, INT_MAX, timestamp))
             {
-                continue; // Skip if no timestamp
+                continue; // Skip if no usable timestamp
             }
+            dep.departureTime = timestamp;
 
             // Calculate ETA from timestamp
             dep.eta = calculateETA(dep.departureTime);
@@ -475,8 +474,7 @@ bool MqttAPI::parseResponse(const Config& config, Departure* tempDepartures, int
         }
 
         // Extract optional platform field
-        const char* platform = getJsonField(depObj, config.mqttFieldPlatform, "");
-        strlcpy(dep.platform, platform, sizeof(dep.platform));
+        readTextField(depObj, config.mqttFieldPlatform, dep.platform, sizeof(dep.platform));
 
         // Extract optional AC field
         dep.hasAC = getJsonFieldBool(depObj, config.mqttFieldAC, false);
@@ -519,24 +517,6 @@ bool MqttAPI::parseResponse(const Config& config, Departure* tempDepartures, int
 // ============================================================================
 // JSON Field Extraction Helpers
 // ============================================================================
-
-const char* MqttAPI::getJsonField(JsonObject obj, const char* fieldName, const char* defaultValue)
-{
-    if (obj.containsKey(fieldName))
-    {
-        return obj[fieldName].as<const char*>();
-    }
-    return defaultValue;
-}
-
-int MqttAPI::getJsonFieldInt(JsonObject obj, const char* fieldName, int defaultValue)
-{
-    if (obj.containsKey(fieldName))
-    {
-        return obj[fieldName].as<int>();
-    }
-    return defaultValue;
-}
 
 bool MqttAPI::getJsonFieldBool(JsonObject obj, const char* fieldName, bool defaultValue)
 {

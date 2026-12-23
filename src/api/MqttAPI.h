@@ -107,24 +107,6 @@ class MqttAPI : public TransitAPI
     bool parseResponse(const Config& config, Departure* tempDepartures, int& tempCount);
 
     /**
-     * Extract string field value from JSON object using configured field name
-     * @param obj JSON object
-     * @param fieldName Field name from config
-     * @param defaultValue Default if field missing
-     * @return Field value or default
-     */
-    const char* getJsonField(JsonObject obj, const char* fieldName, const char* defaultValue);
-
-    /**
-     * Extract integer field value from JSON object using configured field name
-     * @param obj JSON object
-     * @param fieldName Field name from config
-     * @param defaultValue Default if field missing
-     * @return Field value or default
-     */
-    int getJsonFieldInt(JsonObject obj, const char* fieldName, int defaultValue);
-
-    /**
      * Extract boolean field value from JSON object using configured field name
      * @param obj JSON object
      * @param fieldName Field name from config

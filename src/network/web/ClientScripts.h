@@ -804,7 +804,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
             // Run serialization before collecting form data
             if ((activeTabName === 'display' || isApMode) && typeof serializeLineColors === 'function') {
-                serializeLineColors();
+                // The device stores 255 bytes (Config::lineColorMap)
+                if (new TextEncoder().encode(serializeLineColors()).length > 255) {
+                    throw new Error('Too many line colors to save. Remove a row.');
+                }
             }
             if ((activeTabName === 'display' || isApMode) && typeof serializePlatformSymbols === 'function') {
                 var symData = serializePlatformSymbols();

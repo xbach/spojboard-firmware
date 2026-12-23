@@ -22,6 +22,8 @@ All notable changes to SpojBoard firmware will be documented in this file.
 - The web interface installs only files from the latest SpojBoard release. To install any other build, use the manual upload
 - The device accepts changes only from its own page, or from a tool such as curl or Home Assistant, sent to its IP address or its `spojboard-XXXXXX` name. If a script sends commands through a DNS name of your own, a port forward or a proxy, change it to the IP address
 - Pages opened through another name, a proxy or a port forward redirect to the device's IP address
+- MQTT departures accept numbers and empty values: a line, destination or platform can be a whole number, and `null` counts as a missing field. A departure whose `eta` or `dep` is not a usable number is skipped
+- The Display tab does not save line colors that need more than 255 bytes. It asks you to remove a row
 - `GET /check-update` called from a script repeats the last result for 5 minutes. The button on the page always asks GitHub
 
 ### Fixed

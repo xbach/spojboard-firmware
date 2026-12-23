@@ -45,17 +45,24 @@ If you have more than one device, use a different pair of topics for each device
 
 | Default field name | JSON type | Required | Meaning |
 |---|---|---|---|
-| `line` | string | yes | Line name, up to 7 bytes |
-| `dest` | string | yes | Destination, up to 63 bytes, UTF-8 |
-| `dep` | integer | in Timestamp Mode | Departure time, Unix time in seconds |
-| `eta` | integer | in ETA Mode | Minutes to the departure, 0 or more |
-| `plt` | string | no | Platform |
+| `line` | string or integer | yes | Line name, up to 7 bytes |
+| `dest` | string or integer | yes | Destination, up to 63 bytes, UTF-8 |
+| `dep` | integer or string | in Timestamp Mode | Departure time, Unix time in seconds |
+| `eta` | integer or string | in ETA Mode | Minutes to the departure, 0 or more |
+| `plt` | string or integer | no | Platform |
 | `ac` | boolean | no | `true` shows an asterisk for air conditioning |
 
 Rules:
 
-- Send `line`, `dest` and `plt` as strings, even if the value is a number: `"line": "22"`. Do not
-  send `null`. For an unknown platform, send `""` or leave the field out.
+- `line`, `dest` and `plt` can be a string or a whole number: `"line": "22"` and `"line": 22` give the
+  same result.
+- In these three fields, any other value counts as a missing field: `null`, `true`, `false`, a number
+  with a decimal point or an exponent (`22.0`, `2e1`), an object or a list. An empty string `""` counts as missing too.
+- `dep` and `eta` can be a number or a string that holds only a number without an exponent: `5` and
+  `"5"` give the same result. The device drops decimals, so `5.7` and `"5.7"` are read as `5`. Any
+  other value counts as a missing field, also `-1`, a `dep` of 0 and a `dep` in milliseconds.
+- The display leaves out a departure that leaves now, so it does not show an `eta` of 0.
+- For an unknown platform, send `null` or `""`, or leave the field out.
 - Send at least one departure. The device treats an empty list as an error, keeps the old departures
   and asks again.
 - The complete message can have up to 8 KB. The device does not receive a larger message.
