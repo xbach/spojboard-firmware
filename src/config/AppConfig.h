@@ -15,7 +15,7 @@
 // ============================================================================
 // Firmware Version
 // ============================================================================
-#define FIRMWARE_RELEASE "10"
+#define FIRMWARE_RELEASE "11"
 
 // Build ID is injected by the build script (scripts/build_id.py): the first 8 hex
 // chars of the git HEAD SHA, so the ID a device shows on its System tab is a real
