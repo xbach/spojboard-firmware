@@ -15,6 +15,11 @@
 // treated as a secret. The UI says so at both ends. There is deliberately no
 // redaction mode -- a half-redacted backup that silently fails to restore a
 // key is worse than one the user knows to guard.
+//
+// The DEVICE PASSWORD is the one exception: it is never exported, and an import
+// ignores it. It protects this device's page and is not needed to run the device.
+// Carried in the file, an old backup would bring back a forgotten password or
+// remove the current one without a word. Kept out, an import never changes it.
 
 // Bump only for a BREAKING change. Unknown keys are ignored, so adding a field
 // does not need a new schema: an old device reading a new file simply keeps its

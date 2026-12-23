@@ -67,7 +67,7 @@ String buildTickerPage(bool tickerActive, const char* symbol, const char* interv
 
     // API Key
     html += "<label for='tickerApiKey'>API KEY</label>";
-    html += "<input type='password' id='tickerApiKey' name='ticker_api_key' value='' placeholder='";
+    html += "<input type='password' autocomplete='new-password' id='tickerApiKey' name='ticker_api_key' value='' placeholder='";
     html += apiKeySet ? "****  (leave empty to keep current)" : "Enter your Twelve Data API key";
     html += "'>";
     html += "<div class='help-text'>Free tier: 800 calls/day. Get a key at <a href='https://twelvedata.com' style='color:#67e8f9;' target='_blank'>twelvedata.com</a></div>";

@@ -1,6 +1,7 @@
 #ifndef OTAUPDATEMANAGER_H
 #define OTAUPDATEMANAGER_H
 
+#include "UpdateRequest.h"
 #include <WebServer.h>
 
 // ============================================================================
@@ -51,8 +52,22 @@ class OTAUpdateManager
         return errorMsg;
     }
 
+    /** True once this request's upload is finalized and will boot next. */
+    bool isInstalled() const
+    {
+        return state.installed();
+    }
+
+    /** Call before the server parses a request, so that no result outlives its own. */
+    void beginRequest()
+    {
+        state.beginRequest();
+        errorMsg[0] = '\0';
+    }
+
   private:
     bool updating;
+    UploadState state;
     char errorMsg[128];
     size_t totalSize;
     size_t uploadedSize;

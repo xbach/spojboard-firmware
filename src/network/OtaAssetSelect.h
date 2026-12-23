@@ -3,6 +3,7 @@
 
 #include <ArduinoJson.h>
 #include <stddef.h>
+#include "OtaVerify.h"
 
 // Which release assets this device is offered, and in what order.
 //
@@ -16,6 +17,8 @@ struct OtaAssetOption
     char url[256];    // Download URL
     char display[16]; // Geometry token, "" for a bare (geometry-agnostic) build
     size_t size;      // File size in bytes
+    bool hasDigest;   // sha256 below is set. False when the release states no usable digest
+    uint8_t sha256[OTA_SHA256_LEN];
 };
 
 // Collect every asset belonging to `board`, most specific first.
@@ -33,5 +36,14 @@ struct OtaAssetOption
 // Assets for another board are never returned. Board mismatch is the one hard
 // rejection: a wrong-board image means a different pin map and a dead display.
 int otaCollectAssetOptions(JsonDocument& doc, const char* board, OtaAssetOption* out, int maxOptions);
+
+// Find the option a download request names. Returns nullptr unless the release
+// offers this board an asset with exactly that URL and size.
+const OtaAssetOption* otaFindAssetOption(const OtaAssetOption* options, int count, const char* url, size_t size);
+
+// Fill an ArduinoJson filter with every release field the update check reads.
+// The caller must check filter.overflowed(): an overflowing filter silently
+// drops its last keys, and those fields then read as null on every asset.
+void otaBuildReleaseFilter(JsonDocument& filter);
 
 #endif // OTA_ASSET_SELECT_H

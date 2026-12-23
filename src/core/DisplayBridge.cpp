@@ -136,7 +136,7 @@ void displayRenderTask(void* parameter)
 // apiDataMutex / displayMutex are acquired and released within, so the lock order is
 // acyclic (no deadlock). portMAX_DELAY → never drop an update; the body is bounded
 // (the inner takes time out at 50ms). Static buffers stay in .bss — localDeps (~3KB)
-// would risk overflowing apiFetchTask's 10KB stack at its deep call site.
+// would risk overflowing apiFetchTask's stack at its deep call site.
 void signalDisplayUpdate()
 {
     xSemaphoreTake(signalMutex, portMAX_DELAY);

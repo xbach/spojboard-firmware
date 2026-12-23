@@ -4,6 +4,86 @@ SpojBoard exposes a local HTTP API on port 80 for configuration and control.
 
 > **Note:** Some endpoints are blocked in AP mode (captive portal). These are marked with *STA only*.
 
+## Which requests are accepted
+
+The device answers under its own address only:
+
+- its IP address, or `192.168.4.1` in AP mode
+- its host name from the System tab, for example `spojboard-9B9D2C`, alone or with `.local`, `.lan`,
+  `.home`, `.home.arpa`, `.internal`, `.localdomain`, `.fritz.box` or `.speedport.ip`
+
+Port 80 only. The device does not announce itself over mDNS, so `.local` works only if your network
+resolves the name.
+
+| Request | Under the device's address | Under any other name |
+|---|---|---|
+| `GET` | answered | `302` to the same path on the device's IP address (to `/` in AP mode) |
+| `POST` without an `Origin` header (curl, Home Assistant) | answered | `403` |
+| `POST` from the device's own page | answered | `403` |
+| `POST` from another web page | `403` | `403` |
+
+If you use your own DNS name, a port forward or a reverse proxy, send `POST` requests to the IP
+address, or have the proxy set the `Host` header to it.
+
+```json
+{"ok": false, "success": false, "error": "Request refused. Open the device at http://192.168.1.50/ and try again."}
+```
+
+These rules are not a login. Without a device password, anyone on the same network can open the page.
+
+## Device password
+
+Optional, off by default, set on the System tab. With a password set, every route except
+`/login` needs the password or a session cookie. Setup (AP) mode never asks.
+
+| Request with neither | Answer |
+|---|---|
+| a page opened in a browser (`Accept: text/html...`) | `302` to `/login` |
+| anything else: `fetch()`, curl, Home Assistant | `401` |
+
+```json
+{"ok": false, "success": false, "error": "Sign in with the device password first."}
+```
+
+A script sends the password with each request, as HTTP Basic login. The user name can be anything:
+
+```bash
+curl -u spojboard http://<device>/departures-data   # curl asks for the password
+```
+
+In Home Assistant, add two lines to the `rest_command`:
+
+```yaml
+rest_command:
+  spojboard_rest_on:
+    url: "http://<device>/rest-mode"
+    method: post
+    content_type: "application/json"
+    payload: '{"enabled": true}'
+    username: spojboard
+    password: !secret spojboard_password
+```
+
+Use a password without accents here: programs do not agree on how to send them. Wrong
+passwords from scripts and the sign-in page count together. After the fifth, each further wrong one
+makes the device refuse every password for 30 seconds, the right one too: a script gets `401`.
+Signing in on the sign-in page, or a restart, starts the count again.
+
+Browsers use the sign-in page (`/login`) and a session cookie. The cookie stays valid across
+restarts until the password is set again or removed. It belongs to one
+address: sign in separately under the IP address and under the host name. A page that shows the
+device inside a frame, such as a Home Assistant webpage card, cannot stay signed in.
+
+The connection is not encrypted. Someone who records the traffic on your network can read the
+password and the cookie.
+
+#### `GET /login`
+Serves the sign-in page. Redirects to `/` when no password is set or the browser is signed in.
+
+#### `POST /login`
+Form field `pw`. Returns `302` to `/` with the cookie, `401` for a wrong password, or `429` with
+`Retry-After` after too many wrong ones, see [Device password](#device-password).
+
 ## Endpoints
 
 ### Dashboard & Configuration
@@ -18,8 +98,7 @@ Save configuration settings. Uses form-encoded data with a `tab` parameter to sc
 
 **Tab values:** `connection`, `transit`, `display`, `optional`, `hardware`, `system`, `all`
 
-`system` is reachable (it is the active tab when you save from there) but runs no parser - that tab
-holds actions, not settings. `all` runs every parser **only outside AP mode**, where the page really
+`system` saves only the device password. `all` runs every parser **only outside AP mode**, where the page really
 did render every tab; an AP-mode save posts `all` while showing only Connection and Hardware, so
 running the rest would read each absent checkbox as unchecked. See `network/TabDispatch.h`.
 
@@ -30,6 +109,7 @@ running the rest would read each absent checkbox as unchecked. See `network/TabD
 | `display` | `brightness` (0-255), `num_deps` (1 to 3 or 7 depending on arrangement), `language`, `show_platform`, `scroll_enabled`, `show_multi_times`, `line_color_map`, `platform_symbol_map` |
 | `optional` | `debug_mode`, `weather_enabled`, `weather_lat`, `weather_lon`, `weather_refresh` (5-120 min), `rest_periods` |
 | `hardware` | `panel_geom` (1-3, see below), `hw_rgb_order` (0-5), `hw_driver` (0-5), `hw_custom_pins` (checkbox), `hw_r1` … `hw_clk` (GPIO 0-48) |
+| `system` | `web_password` (8-32 bytes, empty keeps the current one), `web_password_confirm` (optional, must match), `web_password_remove` (checkbox) |
 
 Every range above is enforced in exactly one place — `configClamp()` in `src/config/ConfigJson.h` —
 which the boot load, this save path and the JSON importer all call. The per-parser copies that used
@@ -57,6 +137,8 @@ A custom pin map that fails validation (duplicate pins, GPIO 22-25 or above 48, 
 ```json
 {"success": true, "message": "Configuration saved"}
 ```
+
+**Response (device password not accepted):** `400` with the reason as text. Nothing is saved.
 
 **Response (restart needed):** HTML page with restart animation (triggers when WiFi, city or panel arrangement changed, when any `hardware` field changed, or in AP mode).
 
@@ -139,6 +221,9 @@ code is the same one used by the hostname and AP SSID.
 > **The file contains `wifiPassword`, `pragueApiKey`, `mqttPassword` and `tickerApiKey` in
 > plaintext.** That is deliberate — it is what makes the file a working backup and a way to clone a
 > second unit — but it means the file is a secret. Do not attach it to a bug report.
+
+The device password is not in the file, and an import ignores it. A restore therefore never changes
+who can open the page. After a factory reset or on a second device, set it again.
 
 The document is stamped with `schema`, `release` and `board`. Typical size ~1.9KB; ~3.6KB with every
 string field full.
@@ -364,8 +449,24 @@ Serves the manual firmware upload form.
 #### `POST /update`
 Upload a `.bin` firmware file (multipart form upload). Streams directly to OTA partition.
 
+```bash
+curl -F firmware=@spojboard-matrixportal_s3-r10-ee6e0341.bin http://<device>/update
+```
+
+A request without a file returns `400` and changes nothing. The device reboots only after a file was
+installed. Send one file per request: later files are ignored.
+
 #### `GET /check-update`
 Check GitHub for available firmware updates.
+
+Asking GitHub blocks the device for a few seconds. A plain request therefore gets the last result if
+it is less than 5 minutes old, an error included. The device's own page sends an `X-Requested-With`
+header and always gets a fresh check. A script can do the same:
+
+```bash
+curl http://<device>/check-update
+curl -H 'X-Requested-With: curl' http://<device>/check-update   # ask GitHub now
+```
 
 **Response (update available):**
 ```json
@@ -405,7 +506,10 @@ at selection and again in `downloadAndInstall`.
 ```
 
 #### `POST /download-update`
-Download and install firmware from the latest GitHub release. Device reboots after successful install.
+Download, verify and install firmware from the latest GitHub release. Device reboots after successful install.
+
+The request only selects a file. The device reads the latest release from GitHub itself and takes the
+size and SHA-256 checksum from there. It installs the file only if the download matches both.
 
 **Request body (required):**
 ```json
@@ -418,6 +522,13 @@ Download and install firmware from the latest GitHub release. Device reboots aft
 Both come from one entry of `/check-update`'s `options[]`. A missing or zero value for either
 returns `400 {"success": false, "error": "Invalid request parameters"}` - this is the route by
 which the user's choice of build is made, so there is no default.
+
+| Status | Meaning |
+|---|---|
+| `400` | Missing parameter, or `assetUrl` is not a SpojBoard release address |
+| `409` | The file is not in the latest release for this board. Call `/check-update` again |
+| `502` | GitHub could not be reached over a verified connection, or the clock is not set |
+| `500` | Download, checksum or installation failed. `error` says which. The running firmware is kept |
 
 ---
 

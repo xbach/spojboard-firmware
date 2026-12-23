@@ -4,7 +4,7 @@
 #include <Arduino.h>
 
 // Common HTML header with CSS styles
-const char HTML_HEADER[] PROGMEM = R"rawliteral(
+inline const char HTML_HEADER[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
 <html>
 <head>
@@ -410,6 +410,19 @@ const char HTML_HEADER[] PROGMEM = R"rawliteral(
         /* Utility */
         .hidden { display: none !important; }
     </style>
+    <script>
+    // A call from a page that is no longer signed in opens the sign-in page.
+    (function() {
+        var realFetch = window.fetch;
+        window.fetch = function() {
+            return realFetch.apply(window, arguments).then(function(r) {
+                if (r.status !== 401) return r;
+                window.location.href = '/login';
+                return new Promise(function() {});
+            });
+        };
+    })();
+    </script>
 </head>
 <body>
 )rawliteral";

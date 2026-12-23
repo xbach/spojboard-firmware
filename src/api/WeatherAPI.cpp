@@ -40,9 +40,8 @@ WeatherData WeatherAPI::fetchWeather(float latitude, float longitude)
     debugPrint("Weather: URL: ");
     debugPrintln(url);
 
+    SecureApiClient client; // before http: ~HTTPClient still uses it
     HTTPClient http;
-    WiFiClientSecure client;
-    configureSecureClient(client);
     int httpCode = -1;
     bool success = false;
 

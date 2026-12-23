@@ -17,8 +17,14 @@ String buildConnectionTab(const Config* config, bool apModeActive)
 
     html += "<label for='password'>WIFI PASSWORD</label>";
     html += "<input type='password' id='password' name='password' placeholder='";
-    html += apModeActive ? "Enter WiFi password" : "Leave empty to keep current password";
-    html += "'>";
+    html += apModeActive && !config->configured ? "Enter WiFi password" : "Leave empty to keep current password";
+    html += "'";
+    if (config->webPassword[0] != '\0')
+    {
+        // Or a browser that saved the device password fills it in here.
+        html += " autocomplete='new-password'";
+    }
+    html += ">";
 
     html += "</div>"; // End WiFi form-group
 

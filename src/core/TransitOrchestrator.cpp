@@ -250,7 +250,7 @@ void apiFetchTask(void* parameter)
         // isCityConfigured(cfg)). config's sole writer is onConfigSave in loop context;
         // this task is the only cross-task reader, so guarding these two edges removes the
         // torn multi-byte read. Static (.bss) — the ~2.5KB Config never lands on this
-        // task's 10KB stack. Mutex held only for the memcpy, never across an HTTP fetch.
+        // task's stack. Mutex held only for the memcpy, never across an HTTP fetch.
         static Config cfg;
         if (xSemaphoreTake(configMutex, pdMS_TO_TICKS(100)))
         {

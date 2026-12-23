@@ -7,6 +7,7 @@ Common issues and solutions when using SpojBoard.
 - [WiFi Connection Issues](#wifi-connection-issues)
 - [API Issues](#api-issues)
 - [Display Issues](#display-issues) — wrong colours, blank/scrambled panels, panel arrangement
+- [Web Interface Issues](#web-interface-issues)
 - [Firmware Update Issues](#firmware-update-issues)
 
 ## WiFi Connection Issues
@@ -147,6 +148,40 @@ Common issues and solutions when using SpojBoard.
 - Try reducing brightness to see if power supply is insufficient. If flickering or colour shifts clear up at lower brightness, the supply is the problem, not the panel
 - Check for loose solder joints on panel connectors
 
+## Web Interface Issues
+
+### "Request refused"
+
+**Symptoms:** A button, a saved form or a script gets error 403 with this message.
+
+**Cause:** The device accepts changes only under its own IP address or host name. A custom DNS name, a port forward or a proxy is refused.
+
+**Solution:**
+- Open the address in the message, or use it in your script
+- See [Which requests are accepted](REST_API.md#which-requests-are-accepted)
+
+### Forgot the Device Password
+
+**Symptoms:** The web page asks for a password you do not know.
+
+**Solution:** Replace or remove it in setup mode, which never asks for it. Your other settings stay.
+
+1. Turn off your WiFi router. If you have several access points, turn off all of them.
+2. Unplug the SpojBoard and plug it in again. After about 15 seconds the display shows a network
+   name (`SpojBoard-XXXX`) and a password.
+3. Turn the router on again.
+4. Connect your phone or computer to the `SpojBoard-XXXX` network. Open `http://192.168.4.1/` if no
+   page opens.
+5. On the System tab, tick **Remove password** or type a new device password twice.
+6. Wait until your router's WiFi is back. Then press **Save Password & Restart**. The device restarts
+   and joins your network.
+
+### "Too many wrong passwords"
+
+After five wrong passwords, each further wrong one makes the device refuse every password for 30
+seconds. Browsers that are signed in keep working. If it keeps happening, check that your scripts and
+Home Assistant send the current password.
+
 ## Firmware Update Issues
 
 ### "Updates not available in AP mode"
@@ -185,9 +220,34 @@ Common issues and solutions when using SpojBoard.
    - Check if device has enough space for firmware (~1-2 MB)
    - Try rebooting the device and attempting update again
 
-3. **Corrupted Download**
-   - Firmware includes MD5 validation - corrupted files are rejected
-   - Simply retry the download
+3. **"Checksum mismatch, update not installed"**
+   - The downloaded file differs from the one GitHub published. The device keeps its current firmware
+   - Retry the download
+
+4. **"This release has no checksum, use the manual upload"**
+   - GitHub did not state a checksum for that file, so the device cannot check it
+   - Download the `.bin` file on a computer and use the manual upload
+
+### "Clock not set yet (no NTP)"
+
+**Symptoms:** Update check or download stops with this message. Departures still load.
+
+**Cause:** The device checks the dates of GitHub's certificate, so it needs the current time.
+
+**Solution:**
+- Wait a minute after boot and try again
+- Check that your network allows NTP (UDP port 123) to `pool.ntp.org`
+
+### "No verified connection to GitHub"
+
+**Symptoms:** Update check or download stops with this message.
+
+**Cause:** The connection failed, or the server's certificate could not be verified. A guest network with a login page and a proxy that replaces certificates both cause this.
+
+**Solution:**
+- Check that the network has internet access without a login page
+- If the network inspects HTTPS traffic, connect the device to one that does not. Departures and weather use the same check
+- Otherwise use the manual firmware upload
 
 ### "GitHub API error" or "Rate limit exceeded"
 

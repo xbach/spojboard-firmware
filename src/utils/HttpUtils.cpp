@@ -1,10 +1,56 @@
 #include "HttpUtils.h"
 #include "Logger.h"
+#include "../network/OtaVerify.h"
 #include <WiFiClient.h>
+#include <time.h>
 
-void configureSecureClient(WiFiClientSecure& client)
+// The Mozilla root bundle embedded in the framework's libmbedtls.
+extern const uint8_t caBundleStart[] asm("_binary_x509_crt_bundle_start");
+extern const uint8_t caBundleEnd[] asm("_binary_x509_crt_bundle_end");
+
+static bool peerDatesValid(const mbedtls_x509_crt* cert)
 {
-    client.setInsecure(); // no cert validation (same as prior http.begin(httpsUrl))
+    if (cert == nullptr)
+    {
+        return false;
+    }
+    const time_t now = time(nullptr);
+    struct tm utc;
+    gmtime_r(&now, &utc);
+
+    const mbedtls_x509_time& a = cert->valid_from;
+    const mbedtls_x509_time& b = cert->valid_to;
+    return otaCertDatesValid({a.year, a.mon, a.day, a.hour, a.min, a.sec},
+                             {b.year, b.mon, b.day, b.hour, b.min, b.sec}, utc);
+}
+
+// Out of line, so its buffer is not on the stack during the handshake.
+static void __attribute__((noinline)) logConnectFailure(WiFiClientSecure& client, const char* host)
+{
+    char reason[96] = "";
+    client.lastError(reason, sizeof(reason));
+    logTimestamp();
+    Serial.printf("TLS: no verified connection to %s: %s\n", host, reason);
+}
+
+int SecureApiClient::connect(const char* host, uint16_t port, int32_t timeout)
+{
+    setCACertBundle(caBundleStart, caBundleEnd - caBundleStart);
+
+    if (!WiFiClientSecure::connect(host, port, timeout))
+    {
+        logConnectFailure(*this, host);
+        return 0;
+    }
+
+    if (checkDates && !peerDatesValid(getPeerCertificate()))
+    {
+        logTimestamp();
+        Serial.printf("TLS: certificate of %s is outside its validity dates\n", host);
+        stop();
+        return 0;
+    }
+    return 1;
 }
 
 String readHttpResponse(HTTPClient& http, size_t maxSize, bool debugMode)

@@ -1,6 +1,7 @@
 #ifndef TIMEUTILS_H
 #define TIMEUTILS_H
 
+#include <stdint.h>
 #include <time.h>
 
 // ============================================================================
@@ -54,6 +55,13 @@ bool getCurrentTime(struct tm* timeinfo);
  * @return true if time appears to be synced, false if still at epoch/default
  */
 bool isTimeSynced();
+
+/**
+ * Wait until the clock holds a plausible time, asking NTP again if it does not.
+ * @param maxWaitMs Longest time to block in milliseconds
+ * @return true once the clock is set, false on timeout
+ */
+bool waitForClock(uint32_t maxWaitMs);
 
 /**
  * Parse ISO 8601 timestamp to Unix time

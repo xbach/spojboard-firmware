@@ -84,9 +84,8 @@ bool BvgAPI::querySingleStop(const char* stopId,
              requestResults,
              (long)whenTime);
 
+    SecureApiClient client; // before http: ~HTTPClient still uses it
     HTTPClient http;
-    WiFiClientSecure client;
-    configureSecureClient(client);
     http.setTimeout(HTTP_TIMEOUT_MS);
 
     logTimestamp();

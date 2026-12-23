@@ -2,6 +2,28 @@
 
 All notable changes to SpojBoard firmware will be documented in this file.
 
+## [r11] - Unreleased
+
+### Added
+- **Optional device password** on the System tab, off by default. With one set, the web page asks for it before it shows or changes anything, including firmware uploads and backups. You stay signed in on each browser until the password changes
+- The page is not encrypted, so the password does not stop someone who records the traffic on your network
+- Forgot the password? Start the device while your router is off and join its setup network. The page opens there without a password, and you can change or remove it
+- A backup does not contain the device password, and restoring one does not change it. A factory reset erases it
+- With a password set, scripts and Home Assistant have to send it too, as HTTP Basic login. In a Home Assistant `rest_command`, add `username` and `password`. See "Device password" in the REST API reference
+- **Updates are verified before they are installed.** The device checks GitHub's certificate and compares the download with the SHA-256 checksum GitHub publishes for the release. If either does not match, it keeps the firmware it is running
+- An update that cannot be installed now says why, instead of "Download or installation failed"
+
+### Changed
+- Every internet connection (departures, weather, ticker, updates) checks the server's certificate. On a network that replaces certificates, for example some company networks, they do not load
+- Checking for updates needs the current time, so it does not work until the clock is set over NTP. Departures do not depend on this
+- The web interface installs only files from the latest SpojBoard release. To install any other build, use the manual upload
+- The device accepts changes only from its own page, or from a tool such as curl or Home Assistant, sent to its IP address or its `spojboard-XXXXXX` name. If a script sends commands through a DNS name of your own, a port forward or a proxy, change it to the IP address
+- Pages opened through another name, a proxy or a port forward redirect to the device's IP address
+- `GET /check-update` called from a script repeats the last result for 5 minutes. The button on the page always asks GitHub
+
+### Fixed
+- Saving in setup mode always restarts the device, as the page says. If neither the WiFi network nor its password was entered again, it used to stay in setup mode
+
 ## [r10] - 2026-09-02
 
 ### Added

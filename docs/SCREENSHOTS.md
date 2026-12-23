@@ -40,7 +40,7 @@ Web-based configuration interface showing:
 - **Display tab**: Brightness, number of departures, line colors, platform symbols, dual ETA toggle, scrolling options
 - **Optional tab**: Weather display, rest mode periods, debug mode
 - **Hardware tab**: Panel arrangement, RGB channel order, panel driver chip, optional custom pin map, panel test pattern, restore built-in wiring. Also shown in setup (AP) mode
-- **System tab**: Device info, configuration backup (download/restore), firmware updates, actions (refresh, reboot, reset). Also shown in setup (AP) mode
+- **System tab**: Device info, configuration backup (download/restore), device password, firmware updates, actions (refresh, reboot, reset). Also shown in setup (AP) mode
 
 ### Configuration Details
 

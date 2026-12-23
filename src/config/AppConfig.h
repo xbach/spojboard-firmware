@@ -214,6 +214,11 @@ struct Config
     // stock-wired panel with transposed channels needs no pin edits at all.
     HwProfile hwProfile;
 
+    // Optional password of the web page, "" for none, and the token a signed-in
+    // browser carries (network/WebAuth.h). Neither is part of a config backup.
+    char webPassword[33];
+    char webToken[33];
+
     bool configured;
 };
 

@@ -56,9 +56,37 @@ int otaCollectAssetOptions(JsonDocument& doc, const char* board, OtaAssetOption*
             copyField(out[count].url, sizeof(out[count].url), url);
             copyField(out[count].display, sizeof(out[count].display), info.display);
             out[count].size = (size_t)size;
+            out[count].hasDigest = otaParseSha256Digest(asset["digest"], out[count].sha256);
             count++;
         }
     }
 
     return count;
+}
+
+const OtaAssetOption* otaFindAssetOption(const OtaAssetOption* options, int count, const char* url, size_t size)
+{
+    if (!url)
+    {
+        return nullptr;
+    }
+    for (int i = 0; i < count; i++)
+    {
+        if (options[i].size == size && strcmp(options[i].url, url) == 0)
+        {
+            return &options[i];
+        }
+    }
+    return nullptr;
+}
+
+void otaBuildReleaseFilter(JsonDocument& filter)
+{
+    filter["tag_name"] = true;
+    filter["name"] = true;
+    filter["body"] = true;
+    filter["assets"][0]["name"] = true;
+    filter["assets"][0]["browser_download_url"] = true;
+    filter["assets"][0]["size"] = true;
+    filter["assets"][0]["digest"] = true;
 }

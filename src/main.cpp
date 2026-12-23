@@ -168,9 +168,11 @@ void setup()
     }
     delay(100); // Give display task time to start
 
-    // Create API fetch task on Core 1 (handles blocking HTTP calls)
+    // Create API fetch task on Core 1 (handles blocking HTTP calls).
+    // Checking a server certificate happens at its deepest call and needs close
+    // to 10 KB in total, so the stack must be well above that.
     taskCreated = xTaskCreatePinnedToCore(
-        apiFetchTask, "APIFetch", 10240, NULL, 1, &apiFetchTaskHandle, 1);
+        apiFetchTask, "APIFetch", 16384, NULL, 1, &apiFetchTaskHandle, 1);
     if (taskCreated != pdPASS || apiFetchTaskHandle == NULL)
     {
         Serial.println("FATAL: Failed to create API fetch task!");
@@ -218,6 +220,7 @@ void setup()
     webServer.setCallbacks(onConfigSave, onRefresh, onReboot, onDemoStart, onDemoStop, onRestMode,
                            onTickerStart, onTickerStop, onTickerMode, onHwTestPattern);
     webServer.setDisplayManager(&displayManager); // For OTA progress updates
+    pushWebServerState(); // The first request must already see the real settings
     if (!webServer.begin())
     {
         debugPrintln("Web server failed to start!");

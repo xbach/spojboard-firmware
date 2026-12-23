@@ -16,7 +16,7 @@ async function checkForUpdate(event) {
     status.style.display = 'none';
 
     try {
-        const response = await fetch('/check-update');
+        const response = await fetch('/check-update', { headers: { 'X-Requested-With': 'SpojBoard' } });
         const data = await response.json();
 
         if (data.error) {
@@ -392,7 +392,7 @@ document.addEventListener('DOMContentLoaded', function() {
             this.classList.add('active');
             document.getElementById('tab-' + targetTab).classList.add('active');
 
-            // Hide Save button when System tab is active (no form fields to save)
+            // Hide Save button when System tab is active (it has its own buttons)
             if (formActions) {
                 formActions.style.display = (targetTab === 'system') ? 'none' : 'block';
             }
@@ -650,6 +650,48 @@ function importConfig() {
         });
     };
     reader.readAsText(f.files[0]);
+}
+
+// The device password saves on its own: this tab is outside configForm.
+function saveDevicePassword(event) {
+    event.preventDefault();
+    var form = event.target;
+    var btn = document.getElementById('webPasswordBtn');
+    var s = document.getElementById('webPasswordStatus');
+    var data = new FormData(form);
+    if (!data.get('web_password') && !data.get('web_password_confirm') && !data.has('web_password_remove')) {
+        s.style.color = '#fcd34d';
+        s.textContent = 'Type a password first.';
+        return;
+    }
+    btn.disabled = true;
+    s.style.color = '#999';
+    s.textContent = 'Saving...';
+    fetch('/save', { method: 'POST', body: data })
+        .then(function(r) {
+            return r.text().then(function(text) {
+                if (!r.ok) { throw new Error(text || 'HTTP ' + r.status); }
+                return { json: (r.headers.get('content-type') || '').includes('application/json'), text: text };
+            });
+        })
+        .then(function(res) {
+            if (!res.json) {
+                // Setup mode restarts and answers with the restart page.
+                document.open();
+                document.write(res.text);
+                document.close();
+                return;
+            }
+            s.style.color = '#4ade80';
+            s.textContent = 'Saved!';
+            // Show the new state of this section.
+            setTimeout(function() { window.location.reload(); }, 1000);
+        })
+        .catch(function(e) {
+            btn.disabled = false;
+            s.style.color = '#fb7185';
+            s.textContent = e.message;
+        });
 }
 
 // Type-to-confirm. The button is driven from the field's VALUE, and the same

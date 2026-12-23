@@ -137,11 +137,45 @@ String buildSystemTab(const Config* config, bool apModeActive, size_t freeHeap, 
             "Reboot</button>";
     html += "</div>";
     html += "<div class='help-text'>Settings the file does not contain keep their current value. Nothing is written "
-            "unless the whole file is valid.</div>";
+            "unless the whole file is valid. A backup never contains the device password, and restoring one does not "
+            "change it.</div>";
     html += "<div id='cfgImportStatus' style='margin-top:10px;font-size:13px;'></div>";
     html += "</div>";
 
     html += "</div>"; // End configuration backup form-group
+
+    // Device password (network/WebAuth.h). In BOTH modes: setup mode is where a
+    // forgotten password is replaced or removed. It has its own form because this
+    // tab is outside configForm and has no Save button.
+    const bool passwordSet = config->webPassword[0] != '\0';
+    html += "<div class='form-group'>";
+    html += "<div class='form-group-title'>Device Password</div>";
+    html += "<form method='POST' action='/save' onsubmit='saveDevicePassword(event)'>";
+    html += "<input type='hidden' name='tab' value='system'>";
+
+    html += "<label for='webPassword'>NEW DEVICE PASSWORD</label>";
+    html += "<input type='password' id='webPassword' name='web_password' autocomplete='new-password' placeholder='";
+    html += passwordSet ? "Leave empty to keep current password" : "Leave empty for no password";
+    html += "'>";
+    html += "<label for='webPasswordConfirm'>REPEAT DEVICE PASSWORD</label>";
+    html += "<input type='password' id='webPasswordConfirm' name='web_password_confirm' autocomplete='new-password'>";
+
+    if (passwordSet)
+    {
+        html += "<label style='display:flex;align-items:center;gap:8px;margin-top:12px;'>";
+        html += "<input type='checkbox' id='webPasswordRemove' name='web_password_remove'> Remove password</label>";
+    }
+
+    html += "<div class='help-text'>Optional, 8 to 32 characters. ";
+    html += passwordSet ? "This page asks for it. " : "If you set one, this page asks for it. ";
+    html += "Setup mode never asks. A new password signs out every other browser. The page is not encrypted, so "
+            "someone recording the traffic on your network can still read it.</div>";
+    html += "<button type='submit' class='secondary' id='webPasswordBtn' style='margin-top:12px;'>";
+    html += apModeActive ? "Save Password &amp; Restart" : "Save Password";
+    html += "</button>";
+    html += "<div id='webPasswordStatus' style='margin-top:10px;font-size:13px;'></div>";
+    html += "</form>";
+    html += "</div>"; // End device password form-group
 
     // System Actions
     html += "<div class='form-group'>";

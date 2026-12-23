@@ -85,6 +85,29 @@ bool isTimeSynced()
     return (timeinfo.tm_year + 1900) >= 2020;
 }
 
+bool waitForClock(uint32_t maxWaitMs)
+{
+    // 2025-01-01. An unset clock counts up from 1970.
+    const time_t PLAUSIBLE = 1735689600;
+
+    if (time(nullptr) >= PLAUSIBLE)
+    {
+        return true;
+    }
+
+    initTimeSync();
+    const uint32_t start = millis();
+    while (millis() - start < maxWaitMs)
+    {
+        if (time(nullptr) >= PLAUSIBLE)
+        {
+            return true;
+        }
+        delay(100);
+    }
+    return false;
+}
+
 time_t parseTimestamp(const char* timestamp, const char* format)
 {
     if (!timestamp)

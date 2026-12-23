@@ -310,7 +310,8 @@ Layered architecture with zero circular dependencies:
 │ Layer 4: Network Services                               │
 │   WiFiManager, CaptivePortal, ConfigWebServer           │
 │   OTAUpdateManager                                       │
-│   OtaAssetName, OtaAssetSelect, TabDispatch             │
+│   OtaAssetName, OtaAssetSelect, OtaVerify,              │
+│   RequestGuard, TabDispatch, UpdateRequest, WebAuth     │
 │                                   (pure, host-tested)   │
 └─────────────────────────────────────────────────────────┘
                         ↓
@@ -453,6 +454,9 @@ Key checkpoints logged via `logMemory()` (printed as `MEM@<label>`):
 - `boot` / `display_init` - Startup, before and after the DMA framebuffer allocation
 - `post_fetch` - After the first departures fetch (the HTTPS handshake peak)
 - `weather_start` / `weather_complete` - Around the weather fetch (tightest contiguous-block point)
+- `github_check` / `github_download` - Update check and download, with the connection still open
+
+`StackMin` is the calling task's stack high-water mark: the bytes it has never used.
 
 Watch these on the serial console:
 ```bash

@@ -4,16 +4,44 @@
 #include <WiFiClientSecure.h>
 #include <WString.h>
 
-// Configure a WiFiClientSecure for our APIs: no cert validation, guaranteeing the
-// prior behavior of http.begin(httpsUrl) regardless of the framework's implicit
-// default. Pass the client to http.begin(client, url); the client must outlive the
-// request/retry cycle.
+// The HTTPS client for every outgoing request. It accepts a server only when its
+// certificate matches the host name and chains to a root in the Mozilla CA bundle
+// that ships inside the framework. Otherwise the connection fails.
 //
-// Note: arduino-esp32 3.x (NetworkClientSecure) has no setBufferSizes() — the
+// Pass it to http.begin(client, url); it must outlive the request/retry cycle.
+//
+// Why a subclass and not a one-time setup call: WiFiClientSecure::stop() zeroes
+// its TLS context, bundle hook included, and HTTPClient calls stop() between
+// attempts. A client configured once would verify the first connection and then
+// fail every retry, so the bundle is attached on each connect.
+//
+// The clock is not needed for this check. The framework's mbedTLS is built
+// without MBEDTLS_HAVE_TIME_DATE, so it does not look at validity dates, and a
+// board without NTP still loads departures. requireValidDates() adds that check
+// for the firmware update path.
+//
+// Note: arduino-esp32 3.x (NetworkClientSecure) has no setBufferSizes() - the
 // mbedTLS record buffer (~16KB) is fixed in the precompiled framework. Internal-RAM
 // relief for multi-panel + HTTPS therefore comes from the display side (reduced
 // HUB75 color depth), not from shrinking TLS buffers here.
-void configureSecureClient(WiFiClientSecure& client);
+class SecureApiClient : public WiFiClientSecure
+{
+  public:
+    using WiFiClientSecure::connect;
+
+    // Also refuse a server certificate that is outside its validity dates. The
+    // clock must be set, see waitForClock().
+    void requireValidDates()
+    {
+        checkDates = true;
+    }
+
+    // The overload HTTPClient calls.
+    int connect(const char* host, uint16_t port, int32_t timeout) override;
+
+  private:
+    bool checkDates = false;
+};
 
 // Read HTTP response using chunked reading (faster than getString's character-by-character)
 // Set debugMode=true to enable detailed chunk reading logs

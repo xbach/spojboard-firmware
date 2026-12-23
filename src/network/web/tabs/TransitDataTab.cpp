@@ -15,7 +15,7 @@ static String buildPragueSection(const Config* config, bool isPrague)
 
     // API Key field
     html += "<label for='pragueApiKey'>API KEY</label>";
-    html += "<input type='password' id='pragueApiKey' name='api_key' placeholder='";
+    html += "<input type='password' autocomplete='new-password' id='pragueApiKey' name='api_key' placeholder='";
     html += (strlen(config->pragueApiKey) > 0) ? "Leave empty to keep current API key" : "Enter Golemio API key";
     html += "'>";
     html += "<div class='help-text'>Get your free API key at <a href='https://api.golemio.cz/api-keys' "
@@ -98,7 +98,7 @@ static String buildMqttSection(const Config* config, bool isMqtt)
     html += "<div>";
     // Password
     html += "<label for='mqttPassword'>PASSWORD (optional)</label>";
-    html += "<input type='password' id='mqttPassword' name='mqtt_pass' placeholder='";
+    html += "<input type='password' autocomplete='new-password' id='mqttPassword' name='mqtt_pass' placeholder='";
     html += (strlen(config->mqttPassword) > 0) ? "Leave empty to keep current password" : "Leave empty for no auth";
     html += "'>";
     html += "</div>";

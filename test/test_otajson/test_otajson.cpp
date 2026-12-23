@@ -15,6 +15,11 @@
 #include <ArduinoJson.h>
 #include <string>
 
+// The filter under test is the one the firmware uses, not a copy of it.
+#include "../../src/network/OtaAssetName.cpp"
+#include "../../src/network/OtaVerify.cpp"
+#include "../../src/network/OtaAssetSelect.cpp"
+
 // One asset object shaped like GitHub's real one, including the `uploader`
 // blob that dominates its size and that we never read.
 static std::string assetObject(const char* name)
@@ -67,16 +72,6 @@ static std::string releasePayload(int assetCount, int notesBytes)
     return s;
 }
 
-static void buildFilter(StaticJsonDocument<512>& filter)
-{
-    filter["tag_name"] = true;
-    filter["name"] = true;
-    filter["body"] = true;
-    filter["assets"][0]["name"] = true;
-    filter["assets"][0]["browser_download_url"] = true;
-    filter["assets"][0]["size"] = true;
-}
-
 // Documents the bug exactly as it shipped. If this ever starts passing, the
 // fixture has drifted from GitHub's real payload shape and the numbers below
 // need re-measuring against a live response.
@@ -108,7 +103,7 @@ void test_r8_unfiltered_8k_breaks_after_a_handful_of_assets(void)
 void test_filter_document_does_not_overflow(void)
 {
     StaticJsonDocument<512> filter;
-    buildFilter(filter);
+    otaBuildReleaseFilter(filter);
     TEST_ASSERT_FALSE(filter.overflowed());
 }
 
@@ -116,7 +111,7 @@ void test_filter_document_does_not_overflow(void)
 void test_filtered_12k_survives_a_full_variant_matrix(void)
 {
     StaticJsonDocument<512> filter;
-    buildFilter(filter);
+    otaBuildReleaseFilter(filter);
 
     for (int n : {2, 4, 8, 12, 16})
     {
@@ -133,7 +128,7 @@ void test_filtered_12k_survives_a_full_variant_matrix(void)
 void test_filtered_12k_survives_a_long_changelog(void)
 {
     StaticJsonDocument<512> filter;
-    buildFilter(filter);
+    otaBuildReleaseFilter(filter);
 
     DynamicJsonDocument doc(12288);
     DeserializationError err =
@@ -146,7 +141,7 @@ void test_filtered_12k_survives_a_long_changelog(void)
 void test_filter_keeps_all_consumed_fields(void)
 {
     StaticJsonDocument<512> filter;
-    buildFilter(filter);
+    otaBuildReleaseFilter(filter);
 
     DynamicJsonDocument doc(12288);
     TEST_ASSERT_FALSE(deserializeJson(doc, releasePayload(2, 100), DeserializationOption::Filter(filter)));
@@ -158,6 +153,7 @@ void test_filter_keeps_all_consumed_fields(void)
     TEST_ASSERT_NOT_NULL((const char*)a["name"]);
     TEST_ASSERT_NOT_NULL((const char*)a["browser_download_url"]);
     TEST_ASSERT_TRUE((a["size"] | 0) > 0);
+    TEST_ASSERT_NOT_NULL((const char*)a["digest"]);
 }
 
 int main(int, char**)

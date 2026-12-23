@@ -11,6 +11,7 @@
 
 #include "../../src/network/OtaAssetName.h"
 #include "../../src/network/OtaAssetName.cpp"
+#include "../../src/network/OtaVerify.cpp"
 #include "../../src/network/OtaAssetSelect.h"
 #include "../../src/network/OtaAssetSelect.cpp"
 
@@ -123,6 +124,45 @@ void test_a_release_with_no_assets_yields_nothing(void)
     TEST_ASSERT_EQUAL_INT(0, otaCollectAssetOptions(doc, MP, opts, 6));
 }
 
+// The digest the download is checked against comes from the release itself. An
+// asset without one is still listed, but marked, so the installer can refuse it.
+void test_the_digest_travels_with_its_asset(void)
+{
+    DynamicJsonDocument doc(4096);
+    TEST_ASSERT_TRUE(deserializeJson(doc, R"({"assets":[
+      {"name":"spojboard-matrixportal_s3-r11-1a2b3c4d.bin","browser_download_url":"https://example.invalid/a","size":1,
+       "digest":"sha256:6c3e56494c650c8175584ab89858751ee3b6017fdaaf7707a4f09df02d5ca81b"},
+      {"name":"spojboard-esp32_s3_n8r2-r11-1a2b3c4d.bin","browser_download_url":"https://example.invalid/b","size":1}
+    ]})") == DeserializationError::Ok);
+
+    OtaAssetOption opts[6];
+    TEST_ASSERT_EQUAL_INT(1, otaCollectAssetOptions(doc, MP, opts, 6));
+    TEST_ASSERT_TRUE(opts[0].hasDigest);
+    TEST_ASSERT_EQUAL_HEX8(0x6c, opts[0].sha256[0]);
+    TEST_ASSERT_EQUAL_HEX8(0x1b, opts[0].sha256[31]);
+
+    memset(opts, 0xFF, sizeof(opts));
+    TEST_ASSERT_EQUAL_INT(1, otaCollectAssetOptions(doc, N8, opts, 6));
+    TEST_ASSERT_FALSE(opts[0].hasDigest);
+}
+
+// A download request names an asset; only one the release really offers this
+// board, at the size the release states, is found.
+void test_a_requested_asset_must_be_one_the_release_offers(void)
+{
+    DynamicJsonDocument doc(4096);
+    deserializeJson(doc, R10_RELEASE);
+    OtaAssetOption opts[6];
+    const int n = otaCollectAssetOptions(doc, MP, opts, 6);
+
+    TEST_ASSERT_TRUE(otaFindAssetOption(opts, n, "https://example.invalid/mp.bin", 1516455) == &opts[0]);
+    TEST_ASSERT_NULL(otaFindAssetOption(opts, n, "https://example.invalid/mp.bin", 1516454));
+    TEST_ASSERT_NULL(otaFindAssetOption(opts, n, "https://example.invalid/n8.bin", 1498112)); // other board
+    TEST_ASSERT_NULL(otaFindAssetOption(opts, n, "https://example.invalid/", 1516455));
+    TEST_ASSERT_NULL(otaFindAssetOption(opts, n, nullptr, 1516455));
+    TEST_ASSERT_NULL(otaFindAssetOption(opts, 0, "https://example.invalid/mp.bin", 1516455));
+}
+
 int main(int, char**)
 {
     UNITY_BEGIN();
@@ -132,5 +172,7 @@ int main(int, char**)
     RUN_TEST(test_a_mixed_release_still_excludes_the_other_board);
     RUN_TEST(test_the_option_cap_is_respected);
     RUN_TEST(test_a_release_with_no_assets_yields_nothing);
+    RUN_TEST(test_the_digest_travels_with_its_asset);
+    RUN_TEST(test_a_requested_asset_must_be_one_the_release_offers);
     return UNITY_END();
 }

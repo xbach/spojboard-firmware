@@ -23,8 +23,8 @@ void test_an_explicitly_named_tab_submits_only_itself(void)
 // Outside AP mode every tab is on the page, so "all" really is all of them.
 void test_all_submits_every_tab_when_every_tab_was_rendered(void)
 {
-    const char* every[] = {"connection", "hardware", "display", "transit", "optional"};
-    for (int i = 0; i < 5; i++)
+    const char* every[] = {"connection", "hardware", "display", "transit", "optional", "system"};
+    for (int i = 0; i < 6; i++)
     {
         TEST_ASSERT_TRUE(tabSubmitted("all", every[i], false));
     }
@@ -52,6 +52,24 @@ void test_an_explicit_tab_is_honoured_even_in_ap_mode(void)
     TEST_ASSERT_TRUE(tabSubmitted("display", "display", true));
 }
 
+// The device password form is on the system tab, outside the settings form. A
+// settings save must not reach it, and its own save must reach nothing else. In
+// AP mode that save is how a forgotten password is removed.
+void test_the_system_tab_saves_only_itself_in_both_modes(void)
+{
+    const char* others[] = {"connection", "hardware", "display", "transit", "optional"};
+    for (int ap = 0; ap < 2; ap++)
+    {
+        TEST_ASSERT_TRUE(tabSubmitted("system", "system", ap == 1));
+        for (int i = 0; i < 5; i++)
+        {
+            TEST_ASSERT_FALSE(tabSubmitted("system", others[i], ap == 1));
+            TEST_ASSERT_FALSE(tabSubmitted(others[i], "system", ap == 1));
+        }
+    }
+    TEST_ASSERT_FALSE(tabSubmitted("all", "system", true));
+}
+
 // Total function: the one caller cannot pass null (it defaults to "all"), but a
 // predicate that decides whether to WRITE config must not be undefined for any
 // input it can be handed.
@@ -69,6 +87,7 @@ int main(int, char**)
     RUN_TEST(test_all_submits_every_tab_when_every_tab_was_rendered);
     RUN_TEST(test_all_in_ap_mode_submits_only_the_tabs_ap_mode_renders);
     RUN_TEST(test_an_explicit_tab_is_honoured_even_in_ap_mode);
+    RUN_TEST(test_the_system_tab_saves_only_itself_in_both_modes);
     RUN_TEST(test_null_arguments_submit_nothing);
     return UNITY_END();
 }

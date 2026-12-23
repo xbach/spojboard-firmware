@@ -11,6 +11,8 @@ void loadConfig(Config& config)
 
     strlcpy(config.wifiSsid, preferences.getString("wifiSsid", DEFAULT_WIFI_SSID).c_str(), sizeof(config.wifiSsid));
     strlcpy(config.wifiPassword, preferences.getString("wifiPass", DEFAULT_WIFI_PASSWORD).c_str(), sizeof(config.wifiPassword));
+    strlcpy(config.webPassword, preferences.getString("webPass", "").c_str(), sizeof(config.webPassword));
+    strlcpy(config.webToken, preferences.getString("webToken", "").c_str(), sizeof(config.webToken));
 
     // Load per-city configuration fields
     strlcpy(config.pragueApiKey, preferences.getString("pragueApiKey", "").c_str(), sizeof(config.pragueApiKey));
@@ -169,6 +171,12 @@ void saveConfig(const Config& config)
 
     preferences.putString("wifiSsid", config.wifiSsid);
     preferences.putString("wifiPass", config.wifiPassword);
+    preferences.putString("webPass", config.webPassword);
+    // An old token must not outlive its password if the new one is not stored.
+    if (preferences.putString("webToken", config.webToken) == 0)
+    {
+        preferences.remove("webToken");
+    }
 
     // Save per-city configuration fields
     preferences.putString("pragueApiKey", config.pragueApiKey);

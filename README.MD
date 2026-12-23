@@ -44,6 +44,7 @@ Standalone operation with web-based configuration, no external server required f
 - **Demo Mode**: Preview custom departure data on the display before API configuration - available in both setup and normal modes
 - **Firmware Updates**: GitHub-based OTA updates with user confirmation - check for new releases directly from the web interface
 - **Configuration Backup**: Download every setting as a JSON file and restore it - before a firmware update, to set up a second unit without retyping a 300-character API key, or just to keep a copy of a working setup. A restore only changes the settings the file actually contains, and nothing is written unless the whole file is valid. Panel arrangement and wiring restore only if you ask for them, so a backup from another unit cannot rearrange your display. **The file contains your WiFi password and API keys in plain text** - keep it private
+- **Device Password** (optional, off by default): The web page asks for it before it shows or changes anything, firmware uploads and backups included. You stay signed in on each browser. It keeps other people on your network out of the settings, but the page is not encrypted, so it does not stop someone who records the traffic. Forgot it? See [Troubleshooting](docs/TROUBLESHOOTING.md#forgot-the-device-password)
 - **Selective Reset**: A factory reset can optionally keep your WiFi credentials (so the device rejoins your network instead of starting a hotspot) and your panel arrangement and wiring (so the display comes back looking the same). Both off by default, and the reset asks you to type RESET
 - **Weather Display**: Optional weather info in status bar showing temperature and condition icon from Open-Meteo API (free, no API key required)
 - **Infotext Display**: Service alerts scroll through the status bar as a ticker, with datetime elements revealing char-by-char as the text passes. Manual infotext injection via web UI or REST API
@@ -181,7 +182,7 @@ The built-in web server provides a tabbed configuration interface with per-tab s
 - **Display Tab** (🖥): Brightness, number of departures, language, custom line colors with wildcard patterns and restore-to-defaults, platform symbols, dual ETA toggle, scrolling
 - **Optional Tab** (⭐): Weather display, rest mode periods, debug mode (STA mode only)
 - **Hardware Tab** (🔌): Panel arrangement, RGB channel order, panel driver chip, optional custom pin map, panel test pattern, restore built-in wiring. **Also shown in AP mode** - a panel blanked by a bad pin map is a plausible reason to be there. Arrangement lives here rather than on Display because it describes the panels you attached, not what is drawn on them, and both it and the wiring only take effect at boot - so changing them together costs one restart
-- **System Tab** (⚙): System info, configuration backup, firmware updates (STA only), reboot and reset. **Also shown in AP mode** - restoring a backup and resetting are what you reach for when a device has dropped into setup mode, so they no longer sit behind the problem they fix
+- **System Tab** (⚙): System info, configuration backup, device password, firmware updates (STA only), reboot and reset. **Also shown in AP mode** - restoring a backup and resetting are what you reach for when a device has dropped into setup mode, so they no longer sit behind the problem they fix
 - **Action Bar**: Force refresh, demo mode, rest mode toggle (context-aware per mode)
 - **Status Banners**: AP mode, demo mode, rest mode (manual/scheduled), API errors
 
@@ -194,6 +195,7 @@ The built-in web server provides a tabbed configuration interface with per-tab s
 | ETA Updates | N/A | Every 10s from cache |
 | Display | Shows AP credentials | Shows departures |
 | Web UI | Setup focused | Full dashboard |
+| Device password | Never asked for, can be changed or removed | Asked for, if set |
 | Demo Mode | Available | Available |
 | Panel arrangement + wiring (Hardware tab) | Available | Available |
 | Config backup / restore (System tab) | Available | Available |
@@ -363,7 +365,7 @@ The schedule is **edge-triggered**: it acts only when its own answer changes, ne
 
 **Use cases:**
 - Quick display shutoff without editing time periods
-- Integration with home automation (REST API endpoint: `POST /rest-mode`)
+- Integration with home automation (REST API endpoint: `POST /rest-mode`). With a device password set, the script has to [send it](docs/REST_API.md#device-password)
 - Testing rest mode before configuring schedule
 
 **Notes:**
@@ -393,7 +395,7 @@ Check for and install new releases directly from GitHub:
 **Features:**
 - ✅ Automatic version checking
 - ✅ Displays release notes before installing
-- ✅ Secure HTTPS download with MD5 validation
+- ✅ HTTPS download with certificate and SHA-256 checks
 - ✅ Progress display on LED matrix
 - ✅ Safe - failed update doesn't brick the device
 
@@ -420,10 +422,15 @@ Upload a firmware .bin file manually:
 
 ### Update Security
 
-All firmware updates (both methods):
+GitHub updates:
+- ✅ **Verified connection** - the server's certificate must be valid for its name and signed by a known authority
+- ✅ **SHA-256 checksum** - the download must match the checksum GitHub publishes for that release, or it is not installed
+- ✅ **SpojBoard releases only** - the device accepts files from this repository's latest release and nowhere else
+
+A manual upload is not checked against a release. Upload only files you built or downloaded yourself.
+
+Both methods:
 - ❌ **Disabled in AP mode** (prevents unauthorized access)
-- ✅ **MD5 validation** (corrupted firmware rejected)
-- ✅ **HTTPS only** for GitHub downloads
 - ✅ **Separate OTA partition** (failed update doesn't affect running firmware)
 - ✅ **User confirmation required** (no automatic updates)
 

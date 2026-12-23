@@ -69,9 +69,8 @@ bool GolemioAPI::querySingleStop(const char* stopId,
     logTimestamp();
     debugPrintln(queryMsg);
 
+    SecureApiClient client; // before http: ~HTTPClient still uses it
     HTTPClient http;
-    WiFiClientSecure client;
-    configureSecureClient(client);
     char url[512];
 
     // Query each stop with MAX_DEPARTURES to ensure good caching and sorting

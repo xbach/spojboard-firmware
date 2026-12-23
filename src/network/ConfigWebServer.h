@@ -6,6 +6,8 @@
 #include "../api/DepartureData.h"
 #include "OTAUpdateManager.h"
 #include "GitHubOTA.h"
+#include "RequestGuard.h"
+#include "WebAuth.h"
 
 // Forward declaration
 class DisplayManager;
@@ -148,8 +150,33 @@ class ConfigWebServer
     TickerStopCallback onTickerStopCallback;
     TickerModeCallback onTickerModeCallback;
 
+    // Device password. The two flags belong to the request being parsed.
+    LoginThrottle loginThrottle;
+    bool uploadAdmitted;
+    enum class BasicLogin
+    {
+        Unchecked,
+        Refused,
+        Accepted,
+    } basicLogin = BasicLogin::Unchecked;
+
+    // Apply RequestGuard to the request being served.
+    GuardVerdict checkRequest();
+    // Apply the device password to the request being served, as if it asked for `path`.
+    AccessVerdict checkSession(const char* path);
+    AccessVerdict checkSession();
+    // Whether the request brings the device password itself, as HTTP Basic login.
+    // Decided once per request, so that an upload, checked twice, counts one wrong attempt.
+    bool hasBasicLogin();
+    // Queue the session cookie for the next send(). "" expires it.
+    void sendSessionCookie(const char* token);
+    // Runs before every route: true to go on, false once it has answered itself.
+    bool admitRequest();
+
     // HTTP handlers
     void handleRoot();
+    void handleLogin();     // GET: show the sign-in page
+    void handleLoginPost(); // POST: check the password, set the cookie
     void handleSave();
     void handleRefresh();
     void handleReboot();

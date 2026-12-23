@@ -562,9 +562,40 @@ void test_no_import_can_produce_an_out_of_range_config(void)
     TEST_ASSERT_EQUAL_INT(120, dst.tickerRefreshInterval);
 }
 
+// The device password stays on its device: a restore must neither lock the owner
+// out nor open the page again.
+void test_the_device_password_is_not_in_a_backup(void)
+{
+    Config src = makeConfig();
+    strcpy(src.webPassword, "tramvaj22");
+    strcpy(src.webToken, "00112233445566778899aabbccddeeff");
+    char buf[CONFIG_JSON_MAX_BYTES];
+    TEST_ASSERT_GREATER_THAN(0, configToJson(src, THIS_BOARD, "10", buf, sizeof(buf)));
+    TEST_ASSERT_NULL(strstr(buf, "web"));
+    TEST_ASSERT_NULL(strstr(buf, "tramvaj22"));
+    TEST_ASSERT_NULL(strstr(buf, "00112233445566778899aabbccddeeff"));
+}
+
+void test_an_import_does_not_touch_the_device_password(void)
+{
+    Config dst = makeConfig();
+    strcpy(dst.webPassword, "tramvaj22");
+    strcpy(dst.webToken, "00112233445566778899aabbccddeeff");
+    ConfigImportOptions opts = {true, true};
+    const ConfigImportResult r = configFromJson(
+        "{\"schema\":1,\"brightness\":7,\"webPassword\":\"\",\"webToken\":\"x\",\"webPass\":\"other\"}", dst,
+        THIS_BOARD, opts);
+    TEST_ASSERT_EQUAL_INT((int)ConfigImportStatus::Ok, (int)r.status);
+    TEST_ASSERT_EQUAL_INT(7, dst.brightness);
+    TEST_ASSERT_EQUAL_STRING("tramvaj22", dst.webPassword);
+    TEST_ASSERT_EQUAL_STRING("00112233445566778899aabbccddeeff", dst.webToken);
+}
+
 int main(int, char**)
 {
     UNITY_BEGIN();
+    RUN_TEST(test_the_device_password_is_not_in_a_backup);
+    RUN_TEST(test_an_import_does_not_touch_the_device_password);
     RUN_TEST(test_round_trip_preserves_every_ordinary_setting);
     RUN_TEST(test_secrets_are_exported_in_plaintext);
     RUN_TEST(test_export_stamps_schema_release_and_board);

@@ -51,9 +51,8 @@ TickerData TickerAPI::fetchTicker(const char* symbol, const char* interval, cons
     debugPrint(" @ ");
     debugPrintln(interval);
 
+    SecureApiClient client; // before http: ~HTTPClient still uses it
     HTTPClient http;
-    WiFiClientSecure client;
-    configureSecureClient(client);
     int httpCode = -1;
     bool success = false;
 

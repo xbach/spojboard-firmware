@@ -21,6 +21,6 @@ bool tabSubmitted(const char* postedTab, const char* tabName, bool apModeActive)
     if (!apModeActive)
         return true;
 
-    // In AP mode it is not: only these two exist to have been submitted.
+    // In AP mode it is not: the settings form holds only these two.
     return (strcmp(tabName, "connection") == 0) || (strcmp(tabName, "hardware") == 0);
 }

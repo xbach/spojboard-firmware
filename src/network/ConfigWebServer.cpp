@@ -1,5 +1,6 @@
 #include "ConfigWebServer.h"
 #include "TabDispatch.h"
+#include "UpdateRequest.h"
 #include "WiFiManager.h"      // getDeviceCode() for the export filename
 #include "../config/ConfigJson.h" // config <-> JSON backup/restore (TA-0307)
 #include "../core/AppState.h" // departures[]/departureCount/apiDataMutex (shared state)
@@ -8,6 +9,7 @@
 #include "../api/WeatherAPI.h"
 #include "web/WebTemplates.h"
 #include "web/DashboardPage.h"
+#include "web/LoginPage.h"
 #include "web/DemoPage.h"
 #include "web/InfoTextPage.h"
 #include "web/TickerPage.h"
@@ -16,9 +18,41 @@
 #include "web/ApiHandlers.h"
 #include "web/WebUtils.h"
 #include <WiFi.h>
+#include <esp_random.h>
 #include <Update.h>
 #include <ArduinoJson.h>
 #include <string.h>
+
+static_assert(sizeof(Config::webPassword) == WEB_PASSWORD_MAX + 1, "webPassword must fit WEB_PASSWORD_MAX");
+static_assert(sizeof(Config::webToken) == SESSION_TOKEN_LEN + 1, "webToken must fit a session token");
+
+namespace
+{
+class DeviceWebServer : public WebServer
+{
+  public:
+    using WebServer::WebServer;
+
+    // Each request starts without form fields.
+    void dropUnfinishedForm()
+    {
+        delete[] _postArgs;
+        _postArgs = nullptr;
+        _postArgsLen = 0;
+    }
+};
+
+// Chrome keeps no cookie longer than 400 days. Each visit of the dashboard
+// renews it.
+constexpr long SESSION_COOKIE_MAX_AGE = 34560000L;
+
+void newSessionToken(char out[SESSION_TOKEN_LEN + 1])
+{
+    uint8_t random[SESSION_TOKEN_BYTES];
+    esp_fill_random(random, sizeof(random));
+    formatSessionToken(random, out);
+}
+} // namespace
 
 // Static instance pointer for OTA callback
 ConfigWebServer *ConfigWebServer::instanceForCallback = nullptr;
@@ -33,7 +67,8 @@ ConfigWebServer::ConfigWebServer()
       onSaveCallback(nullptr), onRefreshCallback(nullptr), onRebootCallback(nullptr),
       onDemoStartCallback(nullptr), onDemoStopCallback(nullptr), onRestModeCallback(nullptr),
       onHwTestCallback(nullptr),
-      onTickerStartCallback(nullptr), onTickerStopCallback(nullptr), onTickerModeCallback(nullptr)
+      onTickerStartCallback(nullptr), onTickerStopCallback(nullptr), onTickerModeCallback(nullptr),
+      uploadAdmitted(false)
 {
     otaManager = new OTAUpdateManager();
     githubOTA = new GitHubOTA();
@@ -64,11 +99,25 @@ bool ConfigWebServer::begin()
         return true; // Already started
     }
 
-    server = new WebServer(80);
+    server = new DeviceWebServer(80);
+
+    // One gate in front of every route, including any added later. The upload
+    // chunk handler is the exception: it runs while the request is still being
+    // parsed, before this, so handleUpdateProgress() checks for itself.
+    // Host is collected although WebServer has hostHeader(): that one keeps the
+    // previous request's value when a request sends none.
+    static const char* guardedHeaders[] = {"Host", "Origin", "Content-Type", "X-Requested-With", "Accept", "Cookie"};
+    server->collectHeaders(guardedHeaders, sizeof(guardedHeaders) / sizeof(guardedHeaders[0]));
+    server->addMiddleware([this](WebServer&, Middleware::Callback next)
+                          { return admitRequest() ? next() : true; });
 
     // Register handlers with lambda wrappers to access 'this'
     server->on("/", HTTP_GET, [this]()
                { handleRoot(); });
+    server->on(LOGIN_PATH, HTTP_GET, [this]()
+               { handleLogin(); });
+    server->on(LOGIN_PATH, HTTP_POST, [this]()
+               { handleLoginPost(); });
     server->on("/save", HTTP_POST, [this]()
                { handleSave(); });
     server->on("/refresh", HTTP_POST, [this]()
@@ -162,6 +211,14 @@ void ConfigWebServer::handleClient()
 {
     if (server != nullptr)
     {
+        // The server parses and answers a request within one call.
+        if (otaManager != nullptr)
+        {
+            otaManager->beginRequest();
+        }
+        uploadAdmitted = false;
+        basicLogin = BasicLogin::Unchecked;
+        static_cast<DeviceWebServer*>(server)->dropUnfinishedForm();
         server->handleClient();
     }
 }
@@ -214,12 +271,175 @@ void ConfigWebServer::updateState(const Config *config,
     tickerModeActive = tickerMode;
 }
 
+GuardVerdict ConfigWebServer::checkRequest()
+{
+    String host = server->header("Host");
+    String origin = server->header("Origin");
+    host.trim();
+    origin.trim();
+
+    const HTTPMethod method = server->method();
+    return guardRequest(method == HTTP_GET || method == HTTP_HEAD, host.c_str(), origin.c_str(),
+                        server->client().localIP().toString().c_str(), WiFiManager::getHostname());
+}
+
+AccessVerdict ConfigWebServer::checkSession(const char* path)
+{
+    const AccessVerdict verdict =
+        checkAccess(apModeActive, currentConfig ? currentConfig->webPassword : nullptr,
+                    currentConfig ? currentConfig->webToken : nullptr, path, server->header("Accept").c_str(),
+                    server->header("Cookie").c_str());
+    const bool needsLogin = verdict == AccessVerdict::ShowLogin || verdict == AccessVerdict::Unauthorized;
+    return needsLogin && hasBasicLogin() ? AccessVerdict::Allow : verdict;
+}
+
+bool ConfigWebServer::hasBasicLogin()
+{
+    if (basicLogin == BasicLogin::Unchecked)
+    {
+        basicLogin = BasicLogin::Refused;
+        char attempt[WEB_PASSWORD_MAX + 1];
+        // Shares the limit with the sign-in page, or guessing would move here.
+        if (extractBasicPassword(server->header("Authorization").c_str(), attempt, sizeof(attempt)) &&
+            loginThrottle.waitSeconds(millis()) == 0)
+        {
+            if (passwordMatches(attempt, currentConfig->webPassword))
+            {
+                basicLogin = BasicLogin::Accepted;
+            }
+            else
+            {
+                loginThrottle.failed(millis());
+                logTimestamp();
+                Serial.println("Web: Basic login refused, wrong password");
+            }
+        }
+    }
+    return basicLogin == BasicLogin::Accepted;
+}
+
+AccessVerdict ConfigWebServer::checkSession()
+{
+    return checkSession(server->uri().c_str());
+}
+
+void ConfigWebServer::sendSessionCookie(const char* token)
+{
+    char cookie[128];
+    snprintf(cookie, sizeof(cookie), SESSION_COOKIE_NAME "=%s; Max-Age=%ld; Path=/; HttpOnly; SameSite=Lax", token,
+             *token ? SESSION_COOKIE_MAX_AGE : 0L);
+    server->sendHeader("Set-Cookie", cookie);
+}
+
+bool ConfigWebServer::admitRequest()
+{
+    const GuardVerdict verdict = checkRequest();
+    if (verdict == GuardVerdict::Allow)
+    {
+        switch (checkSession())
+        {
+        case AccessVerdict::Allow:
+            return true;
+        case AccessVerdict::ShowLogin:
+            server->sendHeader("Location", LOGIN_PATH);
+            server->send(302, "text/plain", "");
+            return false;
+        case AccessVerdict::NotReady:
+            server->send(503, "application/json",
+                         "{\"ok\":false,\"success\":false,\"error\":\"Starting up, try again.\"}");
+            return false;
+        case AccessVerdict::Unauthorized:
+            break;
+        }
+        server->send(401, "application/json",
+                     "{\"ok\":false,\"success\":false,\"error\":\"Sign in with the device password first.\"}");
+        return false;
+    }
+
+    const String address = "http://" + server->client().localIP().toString();
+    if (verdict == GuardVerdict::RedirectToDevice)
+    {
+        // Keep the path, so a script reading /departures-data under a custom DNS
+        // name still gets there. Setup mode always starts at the front page.
+        const String path = server->uri();
+        server->sendHeader("Location", address + (apModeActive || !path.startsWith("/") ? String("/") : path));
+        server->send(302, "text/plain", "");
+        return false;
+    }
+
+    logTimestamp();
+    Serial.print("Web: refused request to ");
+    Serial.println(server->uri());
+    server->send(403, "application/json",
+                 "{\"ok\":false,\"success\":false,\"error\":\"Request refused. Open the device at " + address +
+                     "/ and try again.\"}");
+    return false;
+}
+
+void ConfigWebServer::handleLogin()
+{
+    // Nothing to sign in to, or signed in already.
+    if (checkSession("/") == AccessVerdict::Allow)
+    {
+        server->sendHeader("Location", "/");
+        server->send(302, "text/plain", "");
+        return;
+    }
+    server->send(200, "text/html", buildLoginPage(""));
+}
+
+void ConfigWebServer::handleLoginPost()
+{
+    if (checkSession("/") == AccessVerdict::Allow)
+    {
+        server->sendHeader("Location", "/");
+        server->send(302, "text/plain", "");
+        return;
+    }
+
+    const uint32_t wait = loginThrottle.waitSeconds(millis());
+    if (wait > 0)
+    {
+        server->sendHeader("Retry-After", String(wait));
+        server->send(429, "text/html",
+                     buildLoginPage("Too many wrong passwords. Try again in " + String(wait) + " seconds."));
+        return;
+    }
+
+    if (!passwordMatches(server->arg("pw").c_str(), currentConfig->webPassword))
+    {
+        loginThrottle.failed(millis());
+        logTimestamp();
+        Serial.println("Web: sign-in refused, wrong password");
+        server->send(401, "text/html", buildLoginPage("Wrong password"));
+        return;
+    }
+
+    loginThrottle.succeeded();
+    if (!isSessionToken(currentConfig->webToken))
+    {
+        // A password without a token: that write to flash was lost. Without a new
+        // token the right password would never get in.
+        Config newConfig = *currentConfig;
+        newSessionToken(newConfig.webToken);
+        onSaveCallback(newConfig, false, "connection");
+    }
+    sendSessionCookie(currentConfig->webToken);
+    server->sendHeader("Location", "/");
+    server->send(302, "text/plain", "");
+}
+
 void ConfigWebServer::handleRoot()
 {
     if (currentConfig == nullptr)
     {
         server->send(500, "text/plain", "Server not initialized");
         return;
+    }
+
+    if (!apModeActive && currentConfig->webPassword[0] != '\0')
+    {
+        sendSessionCookie(currentConfig->webToken);
     }
 
     sendDashboardPage(
@@ -299,6 +519,35 @@ void ConfigWebServer::handleSave()
     // showPlatform, scrollEnabled, showMultipleTimes, debugMode and weatherEnabled
     // on every setup save. tabSubmitted() is where that rule lives now, and it
     // mirrors DashboardPage's rendering condition on purpose.
+    if (tabSubmitted(tab.c_str(), "system", apModeActive))
+    {
+        const String typed = server->arg("web_password");
+        const String confirm = server->arg("web_password_confirm");
+        const char* problem = nullptr;
+        const PasswordChange change =
+            passwordChange(server->hasArg("web_password_remove"), typed.c_str(),
+                           server->hasArg("web_password_confirm") ? confirm.c_str() : nullptr, &problem);
+        if (change == PasswordChange::Invalid)
+        {
+            server->send(400, "text/plain", problem);
+            return;
+        }
+        if (change == PasswordChange::Set)
+        {
+            strlcpy(newConfig.webPassword, typed.c_str(), sizeof(newConfig.webPassword));
+            newSessionToken(newConfig.webToken);
+        }
+        else if (change == PasswordChange::Remove)
+        {
+            newConfig.webPassword[0] = '\0';
+            newConfig.webToken[0] = '\0';
+        }
+        // Keep this browser signed in: the new token ends every other session.
+        if (change != PasswordChange::Keep && !apModeActive)
+        {
+            sendSessionCookie(newConfig.webToken);
+        }
+    }
     if (tabSubmitted(tab.c_str(), "connection", apModeActive))
     {
         parseWifiSettings(&newConfig, &wifiChanged);
@@ -355,8 +604,14 @@ void ConfigWebServer::handleSave()
     // meaning at least one row), which are not ranges and do not belong here.
     configClamp(newConfig);
 
-    // If in AP mode, WiFi changed, city changed, or display size changed, show restart message
-    if (apModeActive || wifiChanged || cityChanged || displaySizeChanged || hardwareChanged)
+    // A save in setup mode always restarts, whatever changed. The page below and
+    // the callback at the end must agree on this.
+    //
+    // hardwareChanged belongs here: the wiring reaches the driver only in
+    // DisplayManager::begin(), so without a restart the profile is saved to NVS and
+    // silently not applied.
+    const bool needsRestart = apModeActive || wifiChanged || cityChanged || displaySizeChanged || hardwareChanged;
+    if (needsRestart)
     {
         String html = FPSTR(HTML_HEADER);
 
@@ -462,14 +717,7 @@ void ConfigWebServer::handleSave()
     }
 
     // Call the callback to notify main.cpp
-    // Pass true for restart if either WiFi or city changed
-    // hardwareChanged belongs here: the wiring reaches the driver only in
-    // DisplayManager::begin(), so without a restart the profile is saved to NVS and
-    // silently not applied -- while the page above says "Device is restarting...".
-    // Keep this disjunction and the restart-page condition above in step; they are
-    // the same question asked twice.
-    onSaveCallback(newConfig, wifiChanged || cityChanged || displaySizeChanged || hardwareChanged,
-                   tab.c_str());
+    onSaveCallback(newConfig, needsRestart, tab.c_str());
 }
 
 // ============================================================================
@@ -1000,6 +1248,10 @@ void ConfigWebServer::handleClearConfig()
     {
         html += "<li><strong style='color:#fb7185;'>WiFi credentials</strong> (network name and password)</li>";
     }
+    if (currentConfig != nullptr && currentConfig->webPassword[0] != '\0')
+    {
+        html += "<li><strong style='color:#fb7185;'>Device password</strong> (this page opens without one again)</li>";
+    }
     html += "<li><strong style='color:#fb7185;'>Transit provider settings</strong> (API keys, stop IDs)</li>";
     html += "<li><strong style='color:#fb7185;'>Display preferences</strong> (brightness, colors, language)</li>";
     if (!keepDisplay)
@@ -1289,6 +1541,25 @@ void ConfigWebServer::handleUpdateProgress()
         return;
     }
 
+    // Only a multipart body carries a file.
+    if (!isMultipartUpload(server->header("Content-Type").c_str()))
+    {
+        return;
+    }
+
+    // Decided when a file starts, before anything of it is read, so nothing of a
+    // refused one reaches flash. An upload already admitted is not asked again: its
+    // final "aborted" call arrives when the connection, and with it the address to
+    // compare against, may be gone. The answer is sent later, by admitRequest().
+    if (server->upload().status == UPLOAD_FILE_START)
+    {
+        uploadAdmitted = checkRequest() == GuardVerdict::Allow && checkSession() == AccessVerdict::Allow;
+    }
+    if (!uploadAdmitted)
+    {
+        return;
+    }
+
     // Let OTA manager handle the upload with progress callback
     otaManager->handleUpload(server, otaProgressCallback);
 }
@@ -1311,10 +1582,15 @@ void ConfigWebServer::handleUpdateComplete()
         return;
     }
 
-    // Check if upload succeeded or failed
-    if (strlen(otaManager->getError()) > 0)
+    const UploadOutcome outcome =
+        uploadOutcome(server->header("Content-Type").c_str(), otaManager->isInstalled(), otaManager->getError());
+
+    if (outcome == UploadOutcome::NoFile)
     {
-        // Error occurred
+        server->send(400, "text/html", buildUpdateErrorPage("No firmware file received"));
+    }
+    else if (outcome == UploadOutcome::Failed)
+    {
         server->send(500, "text/html", buildUpdateErrorPage(otaManager->getError()));
     }
     else
@@ -1368,6 +1644,20 @@ static const char* currentDisplayToken(const Config* cfg)
     return geometryToken(cfg ? cfg->geometry : PanelGeometry::Chain2x32);
 }
 
+// static: ReleaseInfo is ~3KB with its options array and the handlers run on the
+// loop task, whose 8KB stack already carries WebServer's frames. Shared by both
+// update handlers, which never run at the same time and each refill it.
+static GitHubOTA::ReleaseInfo releaseInfo;
+static bool haveReleaseInfo = false;
+static uint32_t releaseInfoAt = 0; // millis() when it was filled
+
+static void refreshReleaseInfo(GitHubOTA* ota)
+{
+    ota->checkForUpdate(FIRMWARE_RELEASE, releaseInfo);
+    haveReleaseInfo = true;
+    releaseInfoAt = millis();
+}
+
 void ConfigWebServer::handleCheckUpdate()
 {
     // Block if in AP mode
@@ -1377,16 +1667,18 @@ void ConfigWebServer::handleCheckUpdate()
         return;
     }
 
-    logTimestamp();
-    Serial.println("Checking for GitHub updates...");
-
-    // static: ReleaseInfo is ~3KB with its options array and this runs on the
-    // loop task, whose 8KB stack already carries WebServer's frames.
-    static GitHubOTA::ReleaseInfo info;
-    githubOTA->checkForUpdate(FIRMWARE_RELEASE, info);
+    // Only a script on the device's own page can add this header to a request:
+    // from any other page the browser asks for permission first and gets none.
+    const bool fromOwnPage = server->header("X-Requested-With").length() > 0;
+    if (updateCheckDue(fromOwnPage, haveReleaseInfo, millis() - releaseInfoAt))
+    {
+        logTimestamp();
+        Serial.println("Checking for GitHub updates...");
+        refreshReleaseInfo(githubOTA);
+    }
 
     // Build JSON response using ApiHandlers
-    String json = buildCheckUpdateJson(info, currentDisplayToken(currentConfig));
+    String json = buildCheckUpdateJson(releaseInfo, currentDisplayToken(currentConfig));
 
     server->send(200, "application/json", json);
 }
@@ -1400,33 +1692,53 @@ void ConfigWebServer::handleDownloadUpdate()
         return;
     }
 
+    const auto refuse = [this](int code, const char* reason)
+    {
+        server->send(code, "application/json",
+                     String("{\"success\":false,\"error\":\"") + escapeJsonString(reason) + "\"}");
+    };
+
     // Parse JSON request body
-    String body = server->arg("plain");
-
-    // Simple JSON parsing (extract assetUrl and expectedSize)
-    int urlStart = body.indexOf("\"assetUrl\":\"") + 12;
-    int urlEnd = body.indexOf("\"", urlStart);
-    String assetUrl = body.substring(urlStart, urlEnd);
-
-    int sizeStart = body.indexOf("\"expectedSize\":") + 15;
-    int sizeEnd = body.indexOf(",", sizeStart);
-    if (sizeEnd < 0)
-        sizeEnd = body.indexOf("}", sizeStart);
-    String sizeStr = body.substring(sizeStart, sizeEnd);
-    size_t expectedSize = sizeStr.toInt();
+    String assetUrl;
+    size_t expectedSize = 0;
+    {
+        DynamicJsonDocument request(1024);
+        if (!deserializeJson(request, server->arg("plain")))
+        {
+            assetUrl = request["assetUrl"] | "";
+            expectedSize = request["expectedSize"] | 0;
+        }
+    }
 
     if (assetUrl.length() == 0 || expectedSize == 0)
     {
-        server->send(400, "application/json", "{\"success\":false,\"error\":\"Invalid request parameters\"}");
+        refuse(400, "Invalid request parameters");
+        return;
+    }
+    if (!otaAssetUrlAllowed(assetUrl.c_str()))
+    {
+        refuse(400, "Not a SpojBoard release address");
         return;
     }
 
-    logTimestamp();
-    Serial.print("Downloading update from: ");
-    Serial.println(assetUrl);
+    // The request only says WHICH asset to install. What it must contain, its
+    // size and digest, is read from GitHub here.
+    refreshReleaseInfo(githubOTA);
+    if (releaseInfo.hasError)
+    {
+        refuse(502, releaseInfo.errorMsg);
+        return;
+    }
+    const OtaAssetOption* asset =
+        otaFindAssetOption(releaseInfo.options, releaseInfo.optionCount, assetUrl.c_str(), expectedSize);
+    if (asset == nullptr)
+    {
+        refuse(409, "Not in the latest release for this board, check for updates again");
+        return;
+    }
 
-    // Download and install
-    bool success = githubOTA->downloadAndInstall(assetUrl.c_str(), expectedSize, githubOtaProgressCallback);
+    // Download, verify and install
+    const bool success = githubOTA->downloadAndInstall(*asset, githubOtaProgressCallback);
 
     if (success)
     {
@@ -1440,7 +1752,7 @@ void ConfigWebServer::handleDownloadUpdate()
     }
     else
     {
-        server->send(500, "application/json", "{\"success\":false,\"error\":\"Download or installation failed\"}");
+        refuse(500, githubOTA->getLastError());
     }
 }
 

@@ -2,11 +2,19 @@
 #include "../config/AppConfig.h"
 #include "../utils/Logger.h"
 #include "../utils/HttpUtils.h"
+#include "../utils/TimeUtils.h"
 #include "OtaAssetName.h"
+#include "OtaVerify.h"
 #include <Update.h>
 #include <WiFi.h>
+#include <mbedtls/sha256.h>
+#include <memory>
+#include <new>
 
-GitHubOTA::GitHubOTA() {}
+GitHubOTA::GitHubOTA()
+{
+    lastError[0] = '\0';
+}
 
 GitHubOTA::~GitHubOTA() {}
 
@@ -143,15 +151,24 @@ void GitHubOTA::checkForUpdate(const char* currentRelease, ReleaseInfo& out)
     logTimestamp();
     Serial.println("Checking for updates from GitHub...");
 
+    // Certificate dates mean nothing to an unset clock. Without NTP there is no
+    // update; the running firmware stays and departures are unaffected.
+    if (!waitForClock(CLOCK_WAIT_MS))
+    {
+        setError(result, "Clock not set yet (no NTP), try again later");
+        return;
+    }
+
     // Make HTTP request to GitHub API
+    SecureApiClient client; // before http: ~HTTPClient still uses it
+    client.requireValidDates();
     HTTPClient http;
-    WiFiClientSecure client;
-    configureSecureClient(client);
     http.begin(client, GITHUB_API_URL);
     http.setTimeout(HTTP_TIMEOUT_MS);
     http.addHeader("Accept", "application/vnd.github.v3+json");
 
     int httpCode = http.GET();
+    logMemory("github_check");
 
     if (httpCode != HTTP_CODE_OK)
     {
@@ -160,7 +177,11 @@ void GitHubOTA::checkForUpdate(const char* currentRelease, ReleaseInfo& out)
         Serial.println(httpCode);
 
         char errorMsg[64];
-        if (httpCode == 404)
+        if (httpCode < 0)
+        {
+            snprintf(errorMsg, sizeof(errorMsg), "No verified connection to GitHub (%d)", httpCode);
+        }
+        else if (httpCode == 404)
         {
             snprintf(errorMsg, sizeof(errorMsg), "No releases found");
         }
@@ -221,12 +242,7 @@ void GitHubOTA::checkForUpdate(const char* currentRelease, ReleaseInfo& out)
     // error. 256 is the measured requirement on a 64-bit host; slots are
     // smaller on the ESP32, so this is generous on purpose.
     StaticJsonDocument<512> filter;
-    filter["tag_name"] = true;
-    filter["name"] = true;
-    filter["body"] = true;
-    filter["assets"][0]["name"] = true;
-    filter["assets"][0]["browser_download_url"] = true;
-    filter["assets"][0]["size"] = true;
+    otaBuildReleaseFilter(filter);
 
     if (filter.overflowed())
     {
@@ -327,189 +343,207 @@ void GitHubOTA::checkForUpdate(const char* currentRelease, ReleaseInfo& out)
     return;
 }
 
-bool GitHubOTA::downloadAndInstall(const char* assetUrl, size_t expectedSize, ProgressCallback onProgress)
+bool GitHubOTA::failDownload(const char* msg)
 {
-    if (!assetUrl || strlen(assetUrl) == 0)
-    {
-        logTimestamp();
-        Serial.println("Download Error: Invalid asset URL");
-        return false;
-    }
-
-    // Extract filename from URL for variant validation
-    const char* lastSlash = strrchr(assetUrl, '/');
-    const char* filename = lastSlash ? lastSlash + 1 : assetUrl;
-
-    // Re-validate independently of the selection pass. This is the gate that
-    // matters: it also covers a URL that did not come from collectAssetOptions.
-    // It MUST use the same grammar as selection -- checking the raw variant
-    // token against VARIANT_NAME here would reject every display-suffixed
-    // asset the selector had just legitimately chosen.
-    if (!validateFirmwareFilename(filename))
-    {
-        logTimestamp();
-        Serial.println("===========================================");
-        Serial.println("DOWNLOAD BLOCKED: HARDWARE MISMATCH!");
-        Serial.println("===========================================");
-        Serial.print("Firmware file: ");
-        Serial.println(filename);
-        Serial.print("Your hardware is: ");
-        Serial.println(VARIANT_NAME);
-        Serial.println("");
-        Serial.println("Flashing wrong firmware could damage hardware.");
-        Serial.println("Download cancelled for safety.");
-        Serial.println("===========================================");
-        return false;
-    }
-
+    strlcpy(lastError, msg, sizeof(lastError));
     logTimestamp();
-    Serial.print("Hardware variant verified: ");
-    Serial.println(VARIANT_DISPLAY_NAME);
-    Serial.print("Downloading firmware from: ");
-    Serial.println(assetUrl);
+    Serial.print("Download Error: ");
+    Serial.println(msg);
+    return false;
+}
 
-    // Make HTTP request with redirect following enabled
-    HTTPClient http;
-    WiFiClientSecure client;
-    configureSecureClient(client);
-    http.begin(client, assetUrl);
-    http.setTimeout(HTTP_TIMEOUT_MS);
-    http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS); // Follow redirects automatically
+bool GitHubOTA::openAsset(HTTPClient& http, SecureApiClient& client, const char* assetUrl)
+{
+    // Redirects are followed here rather than by HTTPClient, so that each target
+    // is checked and gets a fresh, verified connection.
+    http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+    http.setReuse(false);
 
-    int httpCode = http.GET();
-
-    if (httpCode != HTTP_CODE_OK)
+    String url = assetUrl;
+    for (int hop = 0; hop <= MAX_REDIRECTS; hop++)
     {
-        logTimestamp();
-        Serial.print("Download Error: HTTP ");
-        Serial.println(httpCode);
-        http.end();
-        return false;
-    }
-
-    // Get content length
-    int contentLength = http.getSize();
-    if (contentLength <= 0)
-    {
-        logTimestamp();
-        Serial.println("Download Error: Invalid content length");
-        http.end();
-        return false;
-    }
-
-    // Validate size matches expected
-    if (expectedSize > 0 && (size_t)contentLength != expectedSize)
-    {
-        logTimestamp();
-        Serial.print("Download Error: Size mismatch (expected ");
-        Serial.print(expectedSize);
-        Serial.print(", got ");
-        Serial.print(contentLength);
-        Serial.println(")");
-        http.end();
-        return false;
-    }
-
-    logTimestamp();
-    Serial.print("Firmware size: ");
-    Serial.print(contentLength);
-    Serial.println(" bytes");
-
-    // Get stream pointer
-    WiFiClient* stream = http.getStreamPtr();
-    if (!stream)
-    {
-        logTimestamp();
-        Serial.println("Download Error: Failed to get stream");
-        http.end();
-        return false;
-    }
-
-    // Begin OTA update
-    if (!Update.begin(contentLength))
-    {
-        logTimestamp();
-        Serial.println("OTA Error: Failed to begin update");
-        Update.printError(Serial);
-        http.end();
-        return false;
-    }
-
-    logTimestamp();
-    Serial.println("Starting firmware download and flash...");
-
-    // Stream download in chunks
-    uint8_t buffer[1024];
-    size_t written = 0;
-    size_t lastProgressUpdate = 0;
-
-    while (http.connected() && written < (size_t)contentLength)
-    {
-        size_t available = stream->available();
-        if (available)
+        if (!http.begin(client, url))
         {
-            // Read chunk
-            int bytesRead = stream->readBytes(buffer, min(sizeof(buffer), available));
+            return failDownload("Invalid download address");
+        }
+        http.setTimeout(HTTP_TIMEOUT_MS);
 
-            // Write to OTA partition
-            if (Update.write(buffer, bytesRead) != (size_t)bytesRead)
-            {
-                logTimestamp();
-                Serial.println("OTA Error: Failed to write data");
-                Update.printError(Serial);
-                http.end();
-                return false;
-            }
-
-            written += bytesRead;
-
-            // Call progress callback (every 10KB or 1%)
-            if (onProgress)
-            {
-                size_t progressThreshold = contentLength / 100; // 1%
-                if (progressThreshold < 10240)
-                {
-                    progressThreshold = 10240; // At least 10KB
-                }
-
-                if (written - lastProgressUpdate >= progressThreshold || written >= (size_t)contentLength)
-                {
-                    onProgress(written, contentLength);
-                    lastProgressUpdate = written;
-                }
-            }
+        const int httpCode = http.GET();
+        if (httpCode == HTTP_CODE_OK)
+        {
+            return true;
         }
 
+        const bool redirect = httpCode == HTTP_CODE_MOVED_PERMANENTLY || httpCode == HTTP_CODE_FOUND ||
+                              httpCode == HTTP_CODE_SEE_OTHER || httpCode == HTTP_CODE_TEMPORARY_REDIRECT ||
+                              httpCode == HTTP_CODE_PERMANENT_REDIRECT;
+        if (!redirect)
+        {
+            char msg[64];
+            snprintf(msg, sizeof(msg),
+                     httpCode < 0 ? "No verified connection to the download server (%d)" : "Download server error: %d",
+                     httpCode);
+            return failDownload(msg);
+        }
+
+        url = http.getLocation();
+        http.end();
+        client.stop();
+
+        if (!otaRedirectUrlAllowed(url.c_str()))
+        {
+            return failDownload("Download was redirected to an unsupported address");
+        }
+    }
+    return failDownload("Too many redirects");
+}
+
+bool GitHubOTA::streamToFlash(HTTPClient& http, const AssetOption& asset, ProgressCallback onProgress)
+{
+    WiFiClient* stream = http.getStreamPtr();
+    // Heap, not stack: the TLS reads below run on the loop task's 8KB.
+    constexpr size_t CHUNK = 1024;
+    std::unique_ptr<uint8_t[]> buffer(new (std::nothrow) uint8_t[CHUNK]);
+    if (!stream || !buffer)
+    {
+        return failDownload("Not enough memory for the download");
+    }
+
+    mbedtls_sha256_context sha;
+    mbedtls_sha256_init(&sha);
+    bool hashOk = mbedtls_sha256_starts(&sha, 0) == 0;
+
+    const size_t progressStep = max(asset.size / 100, (size_t)10240); // 1%, at least 10KB
+    size_t written = 0;
+    size_t lastProgress = 0;
+    uint32_t lastData = millis();
+    bool writeOk = true;
+
+    while (hashOk && writeOk && written < asset.size && http.connected() && millis() - lastData < HTTP_TIMEOUT_MS)
+    {
+        const size_t available = stream->available();
+        if (available == 0)
+        {
+            delay(1);
+            continue;
+        }
+
+        const size_t bytesRead = stream->readBytes(buffer.get(), min(min(CHUNK, available), asset.size - written));
+        if (bytesRead == 0)
+        {
+            delay(1);
+            continue;
+        }
+        lastData = millis();
+
+        hashOk = mbedtls_sha256_update(&sha, buffer.get(), bytesRead) == 0;
+        writeOk = Update.write(buffer.get(), bytesRead) == bytesRead;
+        written += bytesRead;
+
+        if (onProgress && (written - lastProgress >= progressStep || written == asset.size))
+        {
+            onProgress(written, asset.size);
+            lastProgress = written;
+        }
         delay(1); // Yield to watchdog
     }
 
-    http.end();
+    uint8_t actual[OTA_SHA256_LEN] = {};
+    hashOk = hashOk && mbedtls_sha256_finish(&sha, actual) == 0;
+    mbedtls_sha256_free(&sha);
 
-    // Verify download completed
-    if (written != (size_t)contentLength)
+    if (!writeOk)
     {
-        logTimestamp();
-        Serial.print("Download Error: Incomplete (");
-        Serial.print(written);
-        Serial.print("/");
-        Serial.print(contentLength);
-        Serial.println(" bytes)");
-        return false;
+        Update.printError(Serial);
+        return failDownload("Could not write the update to flash");
+    }
+    if (written != asset.size)
+    {
+        return failDownload("Download was interrupted");
+    }
+    if (!hashOk || !otaDigestMatches(asset.sha256, actual))
+    {
+        return failDownload("Checksum mismatch, update not installed");
+    }
+    return true;
+}
+
+bool GitHubOTA::downloadAndInstall(const AssetOption& asset, ProgressCallback onProgress)
+{
+    lastError[0] = '\0';
+
+    // Every check that needs no network comes first, and none of them relies on
+    // the caller having done it.
+    if (!otaAssetUrlAllowed(asset.url))
+    {
+        return failDownload("Not a SpojBoard release address");
+    }
+    if (!asset.hasDigest || asset.size == 0)
+    {
+        return failDownload("This release has no checksum, use the manual upload");
     }
 
-    // Finalize update with MD5 validation
-    if (!Update.end(true))
+    // It MUST use the same grammar as selection -- checking the raw variant
+    // token against VARIANT_NAME here would reject every display-suffixed
+    // asset the selector had just legitimately chosen.
+    const char* filename = strrchr(asset.url, '/') + 1; // the URL check guarantees a slash
+    if (!validateFirmwareFilename(filename))
     {
         logTimestamp();
-        Serial.println("OTA Error: Update validation failed");
-        Update.printError(Serial);
-        return false;
+        Serial.printf("Firmware file %s is not for %s\n", filename, VARIANT_NAME);
+        return failDownload("This firmware is for different hardware");
+    }
+
+    if (!waitForClock(CLOCK_WAIT_MS))
+    {
+        return failDownload("Clock not set yet (no NTP), try again later");
     }
 
     logTimestamp();
-    Serial.print("OTA Update Success: ");
-    Serial.print(written);
-    Serial.println(" bytes written and validated");
+    Serial.print("Downloading firmware from: ");
+    Serial.println(asset.url);
 
+    SecureApiClient client; // before http: ~HTTPClient still uses it
+    client.requireValidDates();
+    HTTPClient http;
+
+    if (!openAsset(http, client, asset.url))
+    {
+        http.end();
+        return false;
+    }
+    if (http.getSize() < 0 || (size_t)http.getSize() != asset.size)
+    {
+        http.end();
+        return failDownload("Download has the wrong size");
+    }
+
+    if (!Update.begin(asset.size))
+    {
+        Update.printError(Serial);
+        http.end();
+        return failDownload("Could not start the update");
+    }
+
+    logMemory("github_download");
+
+    // The image goes to the inactive partition. Only Update.end() makes it the
+    // one that boots, so any failure up to there keeps the running firmware.
+    const bool verified = streamToFlash(http, asset, onProgress);
+    http.end();
+    if (!verified)
+    {
+        Update.abort();
+        return false;
+    }
+
+    if (!Update.end(true))
+    {
+        Update.printError(Serial);
+        return failDownload("The update was not accepted");
+    }
+
+    logTimestamp();
+    Serial.println("OTA update verified and installed");
     return true;
 }

@@ -28,6 +28,12 @@ void OTAUpdateManager::handleUpload(WebServer* server, ProgressCallback onProgre
 
     HTTPUpload& upload = server->upload();
 
+    // One firmware file per request: later files are read and dropped.
+    if (!state.takes(upload.status == UPLOAD_FILE_START))
+    {
+        return;
+    }
+
     if (upload.status == UPLOAD_FILE_START)
     {
         // Start of upload
@@ -100,6 +106,7 @@ void OTAUpdateManager::handleUpload(WebServer* server, ProgressCallback onProgre
         // Finalize OTA update with validation
         if (Update.end(true))
         {
+            state.setInstalled();
             logTimestamp();
             Serial.print("OTA Update Success: ");
             Serial.print(uploadedSize);

@@ -21,6 +21,9 @@
 // showPlatform, scrollEnabled, showMultipleTimes, debugMode and weatherEnabled
 // on every setup save.
 //
+// The system tab is on the AP page too, but outside the settings form. Its device
+// password form always names itself, so "all" in AP mode never means "system".
+//
 // This function deliberately MIRRORS DashboardPage's rendering condition. A
 // tab's persistence rule and its rendering rule have to move in the same edit;
 // keeping both expressed against apModeActive is what makes that possible,
