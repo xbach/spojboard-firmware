@@ -1,313 +1,171 @@
-# SpojBoard Troubleshooting Guide
+# Technical troubleshooting
+
+This page is for developers: build errors, serial log, restart reasons and error messages. For help
+with Wi-Fi, stops, the display or the settings page, read the
+[troubleshooting guide](https://spojboard.xbco.cz/docs/troubleshooting/). For wrong colours and a
+scrambled image, read [WIRING.md](WIRING.md#which-setting-solves-which-problem). For MQTT, read
+[MQTT.md](MQTT.md#error-messages).
+
+## Build errors
+
+| Problem | Solution |
+|---|---|
+| `DepartureMono*.h: No such file or directory` | Run `git submodule update --init --recursive` |
+| PlatformIO cannot install the ESP32 platform | Run `pio --version`. If it is older than 6.2.0, run `pip install 'platformio==6.2.0'` |
+| `src/fonts/*.h` contains only a path | Git did not create symbolic links (Windows). Run `git config core.symlinks true`, then clone again |
+| Firmware for both boards is uploaded | Add `-e <env>` to the command, see [BUILD.md](BUILD.md#build-and-upload) |
+
+## Serial log
+
+1. Connect the board with a USB data cable.
+2. Run `pio device monitor`. The speed is 115200 baud.
+3. For more detail, turn on **Enable debug mode** on the **Optional** tab.
+
+Most lines start with the time since startup, in milliseconds. The first lines after startup and the
+fatal errors have no time.
 
-Common issues and solutions when using SpojBoard.
+Before you publish a log, remove these:
 
-## Table of Contents
+- the name of your Wi-Fi
+- the name and the password of the setup network (`SSID:` and `Password:`)
+- the coordinates in the line `Weather: URL:`
+- the address of your MQTT broker
+
+| Line | Meaning |
+|---|---|
+| `Restart reason: ...` | Why the device started, see [Restart reasons](#restart-reasons) |
+| `WiFi: Connecting to ...` | Start of the Wi-Fi connection |
+| `WiFi: Connection failed!` | No connection after 20 attempts. The device starts setup mode |
+| `NTP SYNC FAILED` | The clock is not set. The minutes on the display are wrong |
+| `API: Client error 401 - no retry` | Golemio does not accept the API key |
+| `API: Client error 429 - no retry` | Too many requests. Increase the refresh interval, or use fewer stops |
+| `API: Failed after 3 attempts for stop ...` | Golemio did not send departures for this stop. The line ends with the HTTP code |
+| `BVG API: HTTP error ... (attempt 1/3)` | BVG did not send departures |
+| `TLS: no verified connection to ...` | No connection, or the certificate is not valid. This happens in networks that replace certificates |
+| `STATUS: WiFi=... \| AP=... \| Deps=... \| Heap=...` | State, every 60 seconds. `Heap` is the free memory |
+
+If the device has no departures and cannot read them, the display shows `API Error` and
+`Fix at: <address>`. The HTTP code is in the serial log.
+
+### Memory lines
+
+```text
+MEM@post_fetch: Free=... Min=... Internal=... MaxBlock=... PSRAM=... StackMin=...
+```
+
+| Value | Meaning, in bytes |
+|---|---|
+| `Free` | Free memory now |
+| `Min` | Lowest free memory since startup |
+| `Internal` | Free internal memory |
+| `MaxBlock` | Largest free block |
+| `PSRAM` | Free PSRAM. The firmware does not use it |
+| `StackMin` | Stack that the current task never used |
+
+The names after `MEM@` are `boot`, `display_init`, `post_fetch`, `weather_start`, `weather_complete`,
+`ticker_start`, `ticker_complete`, `github_check` and `github_download`.
+
+## Restart reasons
+
+The restart reason is in the serial log and on the **System** tab, in **Last Restart**. After a fault,
+the display also shows it for 4 seconds, with the free memory and the largest free block.
+
+Normal reasons:
+
+| Text | Meaning |
+|---|---|
+| `power on` | The power was switched on |
+| `reset button` | The RESET button was pressed |
+| `software restart` | The firmware restarted itself, for example after a change of settings or an update |
+| `USB reset` | A computer restarted the board over USB |
+| `JTAG reset` | A debugger restarted the board |
+| `SDIO reset` | A host chip restarted the board |
+| `deep sleep` | The chip woke up from deep sleep. The firmware does not use deep sleep |
+
+Faults:
+
+| Text | Meaning | What to do |
+|---|---|---|
+| `low voltage` | The supply voltage was too low | Use a 5 V supply with 2 A or more. Check the cables, see [Power](WIRING.md#power) |
+| `power glitch` | The supply voltage changed for a very short time | As for `low voltage` |
+| `crash` | The firmware stopped with an error | Save the serial log. `pio device monitor` shows the place in the code |
+| `interrupt watchdog`, `task watchdog`, `watchdog` | The firmware did not respond in time | Save the serial log |
+| `CPU lockup` | The processor stopped | Save the serial log |
+| `eFuse error` | The chip could not read its fixed settings | If it happens again, replace the board |
+| `unknown` | The chip gives no reason | Save the serial log |
+
+## FIRMWARE-HARDWARE MISMATCH
+
+The device stores its board type at the first start. If the firmware is for another board, the device
+stops, so the display stays dark and there is no Wi-Fi. The serial log shows:
+
+```text
+FATAL ERROR: FIRMWARE-HARDWARE MISMATCH!
+```
 
-- [WiFi Connection Issues](#wifi-connection-issues)
-- [API Issues](#api-issues)
-- [Display Issues](#display-issues) — wrong colours, blank/scrambled panels, panel arrangement
-- [Web Interface Issues](#web-interface-issues)
-- [Firmware Update Issues](#firmware-update-issues)
+A factory reset does not change the stored board type.
 
-## WiFi Connection Issues
+1. Connect the board with a USB data cable.
+2. Upload the firmware for your board, see [BUILD.md](BUILD.md#build-and-upload).
 
-### Can't Connect to AP
+If the first firmware on the board was the wrong one, the stored board type is wrong too. In that
+case, erase the flash memory first. This also deletes all settings:
 
-**Symptoms:** Unable to connect to the SpojBoard-XXXX WiFi network during setup.
+```bash
+pio run -e <env> -t erase
+```
 
-**Solutions:**
-- Make sure you're connecting to the right network (SpojBoard-XXXX)
-- The password is case-sensitive and shown on the display
-- Try forgetting the network on your device and reconnecting
-- Move closer to the SpojBoard device
-- Restart your phone/computer's WiFi
+The board now has no firmware, so upload the firmware for your board again (step 2).
 
-### Device Keeps Going to AP Mode
+## Update errors
 
-**Symptoms:** Device repeatedly enters AP mode instead of connecting to your WiFi.
+If an update fails, the device keeps the installed firmware.
 
-**Solutions:**
-- Double-check your WiFi password in the configuration
-- Make sure your WiFi network is 2.4GHz (ESP32-S3 doesn't support 5GHz)
-- Check if your router is blocking new devices (MAC filtering)
-- Verify your WiFi network is visible and broadcasting SSID
-- Try temporarily disabling WiFi security to test connectivity
-- Check if your router has client isolation enabled (common in guest networks)
+### Check for Updates
 
-## API Issues
+| Message | Meaning |
+|---|---|
+| `Updates not available in AP mode` | The device is in setup mode. Connect it to your Wi-Fi first |
+| `Clock not set yet (no NTP), try again later` | The device could not get the time from `pool.ntp.org`. Check that your router allows NTP |
+| `No verified connection to GitHub (...)` | No internet connection, or a network that replaces certificates |
+| `No releases found` | GitHub has no release |
+| `GitHub API access denied`, `Rate limit exceeded, try later` | Too many requests from your network. Try again after one hour |
+| `GitHub API error: ...` | GitHub sent another HTTP code |
+| `Release payload too large`, `Incomplete response from GitHub`, `Failed to parse GitHub response` | The response could not be read. Try again |
+| `No tag_name in release`, `Invalid release tag format` | The release has no valid number |
+| `No firmware file found in release` | The release has no file for this board |
 
-### "API Error: HTTP 401" (Prague Only)
+### Download
 
-**Symptoms:** Display shows "API Error: HTTP 401" or web interface reports authentication failure.
+| Message | Meaning |
+|---|---|
+| `Invalid request parameters`, `Not a SpojBoard release address`, `Invalid download address` | Wrong values in the request, see [`POST /download-update`](REST_API.md#post-download-update) |
+| `Not in the latest release for this board, check for updates again` | There is a newer release. Press **Check for Updates** again |
+| `This release has no checksum, use the manual upload` | Download the file on a computer and use **Manual Firmware Upload** |
+| `No verified connection to the download server (...)`, `Download server error: ...` | Try again |
+| `Download was redirected to an unsupported address`, `Too many redirects` | A network device changes the download. Use another network or the manual upload |
+| `Not enough memory for the download` | Restart the device and try again |
+| `Download was interrupted`, `Download has the wrong size`, `Checksum mismatch, update not installed` | The file is not complete or not correct. Try again |
+| `This firmware is for different hardware` | The file is for another board |
+| `Could not start the update`, `Could not write the update to flash`, `The update was not accepted` | The flash memory did not accept the file. Restart the device and try again |
 
-**Cause:** Invalid or missing Golemio API key.
+### Manual upload
 
-**Solutions:**
-- Verify your API key is correct at [api.golemio.cz/api-keys](https://api.golemio.cz/api-keys/)
-- Generate a new API key if the old one has expired
-- Make sure there are no extra spaces when entering the key
-- Try copying and pasting the key directly from the Golemio website
-- **Note:** Berlin (BVG) does not require an API key
+| Message | Meaning |
+|---|---|
+| `No firmware file received` | The request had no file |
+| `Failed to begin OTA update`, `Failed to write OTA data` | The flash memory did not accept the file. Restart the device and try again |
+| `OTA update validation failed` | The file is not a complete firmware file. Download it again |
+| `Upload aborted` | The connection stopped during the upload |
 
-### "API Error: HTTP 429" (Prague Only)
+## Report a problem
 
-**Symptoms:** Display shows "API Error: HTTP 429" or logs show rate limiting messages.
+Open an [issue](https://github.com/xbach/spojboard-firmware/issues) with this information:
 
-**Cause:** Too many API requests sent to Golemio servers.
+1. The board and the firmware version, from the **System** tab.
+2. The panel arrangement.
+3. The transit provider and the stop IDs.
+4. The serial log, without [private data](#serial-log).
+5. A photo, if the problem is on the display.
 
-**Solutions:**
-- Increase the refresh interval in web configuration (try 60 seconds or more)
-- Reduce the number of stops you're querying
-- Wait a few minutes before trying again
-- Check if you have multiple devices using the same API key
-- **Note:** BVG API (Berlin) is public and has different rate limits
-
-### "No Departures"
-
-**Symptoms:** Display is blank or shows "No Departures" message.
-
-**Possible Causes & Solutions:**
-
-1. **Incorrect Stop ID**
-   - **Prague:** Verify at [data.pid.cz/stops/json/stops.json](https://data.pid.cz/stops/json/stops.json) (use GTFS ID like "U693Z2P")
-   - **Berlin:** Verify at [v6.bvg.transport.rest](https://v6.bvg.transport.rest/) using `/locations` endpoint (numeric ID like "900013102")
-   - Make sure you selected the correct city in configuration
-
-2. **Wrong City Selected**
-   - Check if you configured Prague stop IDs but selected Berlin as the city (or vice versa)
-   - City and stop IDs must match (Prague uses GTFS IDs, Berlin uses numeric IDs)
-
-3. **No Service at Current Time**
-   - Some stops may have no service during night hours
-   - Check if the stop has active service at the current time
-   - Wait a few minutes and check if departures appear
-
-4. **Minimum Departure Time Filter**
-   - The configured minimum departure time may be filtering out all departures
-   - Try reducing the minimum departure time in configuration (set to 0 to disable)
-
-5. **Display Working Incorrectly**
-   - Try the demo mode to verify the display hardware is functioning correctly
-   - If demo works but live data doesn't, the issue is with API/configuration
-
-## Display Issues
-
-### Display Shows Garbled Text or Wrong Characters
-
-**Symptoms:** Text appears corrupted, characters are wrong, or Czech diacritics don't display correctly.
-
-**Possible Causes & Solutions:**
-- Check HUB75 cable connections between panels
-- Verify both panels are powered properly
-- Try reseating the HUB75 cable connections
-- Check if panel chain order is correct (first panel closest to controller)
-
-### Display is Blank or Very Dim
-
-**Symptoms:** Display doesn't show anything or is barely visible.
-
-**Solutions:**
-- Verify power supply is connected and provides at least 5V 3A
-- Check the brightness setting in configuration (0-255, default 90)
-- Increase brightness via web interface
-- Verify HUB75 cable is properly seated in the MatrixPortal
-- Check if panels are receiving power (look for indicator LEDs on back)
-
-### Display Shows Wrong Colors
-
-**Symptoms:** Colors appear incorrect or washed out. Orange looks pink, sky blue looks teal, yellow looks violet.
-
-**Solutions:**
-- **Start with the test pattern.** Open the **Hardware** tab and press **Test pattern**: three bars appear, labelled R, G and B. If a letter is not sitting on its own colour, the channel order is wrong — change **RGB channel order** and reboot. `RGB` is the standard cable order; `RBG` is what a MatrixPortal needs with 64×32 panels. Consistently shifted colours are almost always this, not a cable fault
-- **After swapping panel heights:** the MatrixPortal's green/blue transposition applies to 64×32 panels only, so moving to 64×64 panels usually means switching the channel order to `RGB`
-- Check HUB75 cable connections (loose connections can cause color issues)
-- Verify RGB data pins are correctly connected
-- Try reseating all connections
-- **Level shifting:** If using a generic ESP32-S3 (not MatrixPortal S3), the 3.3V signal levels may be too low for your panel. HUB75 panels are 5V logic devices and some batches won't work reliably at 3.3V. Add a 74AHCT245 level shifter, or switch to a MatrixPortal S3 which includes level shifters on-board
-
-### Panel Blank, Ghosting, Scrambled, or Half-Lit
-
-**Symptoms:** Nothing on the panel, heavy ghosting, interleaved rows, or the top and bottom halves showing the same thing.
-
-**Solutions:**
-- **Wrong panel arrangement** is the first thing to check: **Hardware → Panel arrangement** must match the panels you actually have. Two of the three options are 128×64 pixels but different hardware, so count the panels. Picking wrong scrambles the image; nothing is damaged
-- **Blank or ghosting** can be a driver chip that needs its own init sequence — try **Hardware → Panel driver chip** (FM6126A and ICN2038S are the common ones)
-- **Top and bottom halves identical** on a 64-high panel means the E address line is not reaching it — check that wire
-- **Interleaved or shredded rows** on a single 128×64 module means it uses a non-standard internal scan map, which needs firmware support. Open an issue with a photo
-- If you changed the pin map by hand and the panel went dark, press **Restore built-in wiring** on the Hardware tab — it works in setup (AP) mode, so it never needs a working panel
-
-### Physical Display Issues
-
-**Symptoms:** Flickering, lines, or partial display.
-
-**Solutions:**
-- Check HUB75 cable connections between panels
-- Verify panel chain order (panels must be connected in sequence)
-- Ensure power supply can handle the current draw — see [Power Supply Requirements](../README.MD#power-supply-requirements). The same 2A minimum / 3A recommended covers every panel arrangement; current tracks lit LEDs rather than panel count
-- Try reducing brightness to see if power supply is insufficient. If flickering or colour shifts clear up at lower brightness, the supply is the problem, not the panel
-- Check for loose solder joints on panel connectors
-
-## Web Interface Issues
-
-### "Request refused"
-
-**Symptoms:** A button, a saved form or a script gets error 403 with this message.
-
-**Cause:** The device accepts changes only under its own IP address or host name. A custom DNS name, a port forward or a proxy is refused.
-
-**Solution:**
-- Open the address in the message, or use it in your script
-- See [Which requests are accepted](REST_API.md#which-requests-are-accepted)
-
-### Forgot the Device Password
-
-**Symptoms:** The web page asks for a password you do not know.
-
-**Solution:** Replace or remove it in setup mode, which never asks for it. Your other settings stay.
-
-1. Turn off your WiFi router. If you have several access points, turn off all of them.
-2. Unplug the SpojBoard and plug it in again. After about 15 seconds the display shows a network
-   name (`SpojBoard-XXXX`) and a password.
-3. Turn the router on again.
-4. Connect your phone or computer to the `SpojBoard-XXXX` network. Open `http://192.168.4.1/` if no
-   page opens.
-5. On the System tab, tick **Remove password** or type a new device password twice.
-6. Wait until your router's WiFi is back. Then press **Save Password & Restart**. The device restarts
-   and joins your network.
-
-### "Too many wrong passwords"
-
-After five wrong passwords, each further wrong one makes the device refuse every password for 30
-seconds. Browsers that are signed in keep working. If it keeps happening, check that your scripts and
-Home Assistant send the current password.
-
-## Firmware Update Issues
-
-### "Updates not available in AP mode"
-
-**Symptoms:** Update button is disabled or shows error about AP mode.
-
-**Cause:** Firmware updates are disabled in AP mode for security.
-
-**Solution:**
-- Connect the device to your WiFi network first
-- Configure WiFi credentials via the AP setup interface
-- Once connected to WiFi, updates will be available
-
-### "No update available"
-
-**Symptoms:** Check for updates reports no new version.
-
-**Cause:** Your device is already running the latest version.
-
-**Solution:**
-- This is normal - no action needed
-- Check [GitHub Releases](https://github.com/xbach/spojboard-firmware/releases) to verify latest version
-
-### "Download failed" or "Installation failed"
-
-**Symptoms:** Update download or installation fails partway through.
-
-**Possible Causes & Solutions:**
-
-1. **Internet Connection Issues**
-   - Check if device can access the internet
-   - Try again - download may have been interrupted
-   - Verify your router allows HTTPS connections to github.com
-
-2. **Insufficient Space**
-   - Check if device has enough space for firmware (~1-2 MB)
-   - Try rebooting the device and attempting update again
-
-3. **"Checksum mismatch, update not installed"**
-   - The downloaded file differs from the one GitHub published. The device keeps its current firmware
-   - Retry the download
-
-4. **"This release has no checksum, use the manual upload"**
-   - GitHub did not state a checksum for that file, so the device cannot check it
-   - Download the `.bin` file on a computer and use the manual upload
-
-### "Clock not set yet (no NTP)"
-
-**Symptoms:** Update check or download stops with this message. Departures still load.
-
-**Cause:** The device checks the dates of GitHub's certificate, so it needs the current time.
-
-**Solution:**
-- Wait a minute after boot and try again
-- Check that your network allows NTP (UDP port 123) to `pool.ntp.org`
-
-### "No verified connection to GitHub"
-
-**Symptoms:** Update check or download stops with this message.
-
-**Cause:** The connection failed, or the server's certificate could not be verified. A guest network with a login page and a proxy that replaces certificates both cause this.
-
-**Solution:**
-- Check that the network has internet access without a login page
-- If the network inspects HTTPS traffic, connect the device to one that does not. Departures and weather use the same check
-- Otherwise use the manual firmware upload
-
-### "GitHub API error" or "Rate limit exceeded"
-
-**Symptoms:** Update check fails with GitHub API error message.
-
-**Cause:** GitHub limits unauthenticated API requests to 60 per hour.
-
-**Solution:**
-- This is normal and not a device issue
-- Wait an hour and try again
-- The limit applies per IP address, not per device
-
-### Update Stuck at 0% or Progress Bar Frozen
-
-**Symptoms:** Download starts but progress doesn't update.
-
-**Solutions:**
-- Wait at least 30 seconds - large firmware takes time to download
-- Check if device has internet connectivity
-- Try rebooting and attempting update again
-- If repeatedly failing, try manual firmware upload instead
-
-## Getting Help
-
-If your issue isn't covered here:
-
-1. **Check Serial Output**
-   ```bash
-   pio device monitor
-   ```
-   Serial logs often reveal the root cause
-
-2. **Enable Debug Mode**
-   - Enable debug mode in web configuration
-   - This turns on verbose HTTP chunk and API-parse logging on the serial console
-
-3. **Try Demo Mode**
-   - Use demo mode to verify hardware is functioning
-   - If demo works but live data doesn't, issue is with API/configuration
-
-4. **Back Up Your Configuration First**
-   - System tab → Configuration Backup → **Download Backup**
-   - Saves every setting as a JSON file you can restore later, which makes the reset below
-     recoverable instead of final
-   - The file contains your **WiFi password and API keys in plain text** — keep it private, and do
-     not attach it to a bug report
-
-5. **Factory Reset**
-   - System tab → type `RESET` in the confirmation field
-   - Clears all configuration and starts fresh
-   - Two optional tick-boxes soften it when you do not want a full wipe:
-     - **Keep WiFi credentials** — the device rejoins your network on the same address instead of
-       starting a hotspot, so you can carry on from the same browser tab
-     - **Keep panel arrangement and wiring** — the display comes back looking the same. Worth
-       ticking on 64px panels or custom wiring, where a full reset leaves the panel wrong *and* the
-       device in setup mode at once
-   - Both start unticked, so a plain reset is still a full factory reset
-   - Either way the display settings can be restored afterwards from a backup, or re-entered on the
-     Hardware tab, which is reachable in setup mode
-
-6. **Report Issues**
-   - GitHub Issues: [github.com/xbach/spojboard-firmware/issues](https://github.com/xbach/spojboard-firmware/issues)
-   - Include serial output, device logs, and steps to reproduce
+Do not send a backup file, because it contains your passwords and API keys.
