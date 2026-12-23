@@ -34,7 +34,8 @@ void sendDashboardPage(
     const char* stopName,
     bool demoModeActive,
     bool restModeActive,
-    bool restModeManual)
+    bool restModeManual,
+    const SystemHealth& health)
 {
     // Use chunked transfer encoding to avoid building ~50KB HTML in RAM.
     // Each section is sent and freed before the next is built.
@@ -91,7 +92,7 @@ void sendDashboardPage(
     // import/export and factory reset are recovery tools, and AP mode is
     // exactly when they are needed. The tab itself hides everything that
     // cannot work without a network.
-    sendChunk(server, buildSystemTab(config, apModeActive, ESP.getFreeHeap(), stopName, departureCount));
+    sendChunk(server, buildSystemTab(config, apModeActive, ESP.getFreeHeap(), health, stopName, departureCount));
 
     // Chunk 5: Core scripts (~6KB)
     {

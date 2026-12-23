@@ -5,6 +5,7 @@
 #include "../config/ConfigJson.h" // config <-> JSON backup/restore (TA-0307)
 #include "../core/AppState.h" // departures[]/departureCount/apiDataMutex (shared state)
 #include "../utils/Logger.h"
+#include "../utils/ResetReason.h"
 #include "../display/DisplayManager.h"
 #include "../api/WeatherAPI.h"
 #include "web/WebTemplates.h"
@@ -442,6 +443,13 @@ void ConfigWebServer::handleRoot()
         sendSessionCookie(currentConfig->webToken);
     }
 
+    SystemHealth health = {resetReasonText(currentResetReason()), ESP.getMinFreeHeap(), 0, 0};
+    if (apiFetchTaskHandle != NULL)
+    {
+        health.fetchStackTotal = API_FETCH_STACK_BYTES;
+        health.fetchStackPeak = API_FETCH_STACK_BYTES - uxTaskGetStackHighWaterMark(apiFetchTaskHandle);
+    }
+
     sendDashboardPage(
         server,
         currentConfig,
@@ -455,7 +463,8 @@ void ConfigWebServer::handleRoot()
         stopName,
         demoModeActive,
         restModeActive,
-        restModeManual
+        restModeManual,
+        health
     );
 }
 

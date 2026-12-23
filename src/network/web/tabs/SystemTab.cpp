@@ -3,8 +3,8 @@
 #include "../../WiFiManager.h"
 #include <WiFi.h>
 
-String buildSystemTab(const Config* config, bool apModeActive, size_t freeHeap, const char* stopName,
-                      int departureCount)
+String buildSystemTab(const Config* config, bool apModeActive, size_t freeHeap, const SystemHealth& health,
+                      const char* stopName, int departureCount)
 {
     String html = "";
     html += "<div id='tab-system' class='tab-content'>";
@@ -73,6 +73,28 @@ String buildSystemTab(const Config* config, bool apModeActive, size_t freeHeap, 
     html += "<div class='info-row'>";
     html += "<span class='info-label'>Free Memory:</span>";
     html += "<span class='info-value'>" + String(freeHeap) + " bytes</span>";
+    html += "</div>";
+
+    // Lowest free memory since the start
+    html += "<div class='info-row'>";
+    html += "<span class='info-label'>Lowest Free Memory:</span>";
+    html += "<span class='info-value'>" + String(health.minFreeHeap) + " bytes</span>";
+    html += "</div>";
+
+    // Peak stack use of the API fetch task
+    html += "<div class='info-row'>";
+    html += "<span class='info-label'>Fetch Task Stack Peak:</span>";
+    html += "<span class='info-value'>";
+    html += health.fetchStackTotal == 0
+                ? String("not running")
+                : String(health.fetchStackPeak) + " of " + String(health.fetchStackTotal) + " bytes";
+    html += "</span>";
+    html += "</div>";
+
+    // Why the device last restarted
+    html += "<div class='info-row'>";
+    html += "<span class='info-label'>Last Restart:</span>";
+    html += "<span class='info-value'>" + String(health.restartReason) + "</span>";
     html += "</div>";
 
     html += "</div>"; // End system info form-group

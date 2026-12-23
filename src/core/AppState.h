@@ -58,7 +58,10 @@ extern Config config;
 // ============================================================================
 extern TaskHandle_t displayTaskHandle;
 extern SemaphoreHandle_t displayMutex;   // Protects displayRequest
-extern TaskHandle_t apiFetchTaskHandle;
+extern TaskHandle_t apiFetchTaskHandle; // NULL until setup() has created the task
+// Checking a server certificate happens at the deepest call of this task and needs
+// close to 10 KB in total, so the stack must be well above that.
+constexpr uint32_t API_FETCH_STACK_BYTES = 16384;
 extern SemaphoreHandle_t apiDataMutex;   // Protects departures[]/weatherData/infoText/ticker
 // Serializes ALL writes to the HUB75 DMA buffer (render task vs. direct draws from
 // onAPIStatus/onDemoStop). Leaf lock: never held while taking another mutex.

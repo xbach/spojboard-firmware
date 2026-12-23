@@ -1003,6 +1003,27 @@ void DisplayManager::drawStatus(const char *line1, const char *line2, uint16_t c
     }
 }
 
+void DisplayManager::drawDiagnostic(const char* title, uint16_t titleColor, const char* line1, const char* line2,
+                                    const char* line3)
+{
+    clearScreen();
+    gfx->setFont(fontSmall);
+
+    // Four equal rows. The baseline leaves one pixel for letters such as "g",
+    // which the bottom row would otherwise lose.
+    const int slotHeight = layout.displayHeight / 4;
+    const char* rows[4] = {title, line1, line2, line3};
+    for (int i = 0; i < 4; i++)
+    {
+        if (rows[i])
+        {
+            gfx->setTextColor(i == 0 ? titleColor : COLOR_WHITE);
+            gfx->setCursor(2, slotHeight * (i + 1) - 2);
+            gfx->print(rows[i]);
+        }
+    }
+}
+
 void DisplayManager::drawOTAProgress(size_t progress, size_t total)
 {
     if (isDrawing)

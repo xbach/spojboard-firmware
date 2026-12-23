@@ -95,6 +95,13 @@ public:
     void drawStatus(const char* line1, const char* line2, uint16_t color);
 
     /**
+     * Draw a diagnostic screen: a title and three lines in the small font.
+     * Any line may be NULL to leave it blank.
+     */
+    void drawDiagnostic(const char* title, uint16_t titleColor, const char* line1, const char* line2,
+                        const char* line3);
+
+    /**
      * Full-panel colour test (TA-0302): three bars labelled R, G and B.
      * If the letter R sits on a green bar the channel order is wrong -- which
      * turns "are my channels swapped?" into a two-second look instead of a

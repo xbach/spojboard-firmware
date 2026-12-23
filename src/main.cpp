@@ -5,6 +5,7 @@
 #include "utils/TimeUtils.h"
 #include "utils/gfxlatin2.h"
 #include "utils/RestMode.h"
+#include "utils/ResetReason.h"
 #include "config/AppConfig.h"
 #include "api/DepartureData.h"
 #include "api/GolemioAPI.h"
@@ -118,6 +119,8 @@ void setup()
         }
     }
 
+    const ResetReason resetReason = currentResetReason();
+    Serial.printf("Restart reason: %s\n", resetReasonText(resetReason));
     logMemory("boot");
 
     // Create all synchronization primitives (display mutex first, before any display op).
@@ -148,11 +151,24 @@ void setup()
     // to the compiled defaults and every hardware setting is a no-op (TA-0302).
     displayManager.setConfig(&config);
 
-    if (!displayManager.begin(config.brightness, config.panelRows))
+    const bool displayOk = displayManager.begin(config.brightness, config.panelRows);
+    if (!displayOk)
     {
         debugPrintln("Display initialization failed - continuing headless!");
     }
     logMemory("display_init");
+
+    // After a fault, show why. No other task exists yet, so this draw needs no
+    // displayHwMutex. Keep it short: the board may restart again soon, and an
+    // update over WiFi has to fit in between.
+    if (displayOk && isAbnormalReset(resetReason))
+    {
+        char freeLine[32], blockLine[32];
+        snprintf(freeLine, sizeof(freeLine), "Free memory %u KB", (unsigned)(ESP.getFreeHeap() / 1024));
+        snprintf(blockLine, sizeof(blockLine), "Largest block %u KB", (unsigned)(ESP.getMaxAllocHeap() / 1024));
+        displayManager.drawDiagnostic("RESTART REASON", COLOR_RED, resetReasonText(resetReason), freeLine, blockLine);
+        delay(4000);
+    }
 
     displayManager.drawStatus("Starting SpojBoard...", "FW v" FIRMWARE_RELEASE, COLOR_WHITE);
 
@@ -169,10 +185,8 @@ void setup()
     delay(100); // Give display task time to start
 
     // Create API fetch task on Core 1 (handles blocking HTTP calls).
-    // Checking a server certificate happens at its deepest call and needs close
-    // to 10 KB in total, so the stack must be well above that.
     taskCreated = xTaskCreatePinnedToCore(
-        apiFetchTask, "APIFetch", 16384, NULL, 1, &apiFetchTaskHandle, 1);
+        apiFetchTask, "APIFetch", API_FETCH_STACK_BYTES, NULL, 1, &apiFetchTaskHandle, 1);
     if (taskCreated != pdPASS || apiFetchTaskHandle == NULL)
     {
         Serial.println("FATAL: Failed to create API fetch task!");

@@ -12,6 +12,7 @@ All notable changes to SpojBoard firmware will be documented in this file.
 - With a password set, scripts and Home Assistant have to send it too, as HTTP Basic login. In a Home Assistant `rest_command`, add `username` and `password`. See "Device password" in the REST API reference
 - **Updates are verified before they are installed.** The device checks GitHub's certificate and compares the download with the SHA-256 checksum GitHub publishes for the release. If either does not match, it keeps the firmware it is running
 - An update that cannot be installed now says why, instead of "Download or installation failed"
+- After a crash or a power problem, the panel shows the reason for a few seconds at start. The System tab shows it too, with new memory figures
 
 ### Changed
 - Updated the ESP32 platform the firmware is built on (Arduino core 3.3.7 to 3.3.13), with network and web server fixes

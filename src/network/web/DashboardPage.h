@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <WebServer.h>
 #include "../../config/AppConfig.h"
+#include "tabs/SystemTab.h"
 
 // Send the main dashboard HTML page using chunked transfer encoding.
 // Each section (tabs, scripts) is sent individually to avoid building
@@ -21,7 +22,8 @@ void sendDashboardPage(
     const char* stopName,
     bool demoModeActive,
     bool restModeActive,
-    bool restModeManual
+    bool restModeManual,
+    const SystemHealth& health
 );
 
 #endif // DASHBOARD_PAGE_H
