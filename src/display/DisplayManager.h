@@ -32,6 +32,7 @@ struct DestLayout {
     int destX;              // X position where destination text starts
     int platformReservedPx; // Pixels reserved for platform display
     char symbolChar;        // Platform symbol override character ('\0' if none)
+    uint16_t symbolColor;   // Color of the platform symbol
     bool willShowPlatform;  // Whether platform will be drawn
     bool dualEta;           // Whether dual ETA mode is active for this departure
     bool showAbsoluteTime;  // Whether to show departure time instead of ETA (eta > 60min)

@@ -13,6 +13,7 @@ All notable changes to SpojBoard firmware will be documented in this file.
 - **Updates are verified before they are installed.** The device checks GitHub's certificate and compares the download with the SHA-256 checksum GitHub publishes for the release. If either does not match, it keeps the firmware it is running
 - An update that cannot be installed now says why, instead of "Download or installation failed"
 - After a crash or a power problem, the panel shows the reason for a few seconds at start. The System tab shows it too, with new memory figures
+- Each platform symbol can have its own color, chosen next to its direction on the Display tab. The ones you already have stay cyan
 
 ### Changed
 - Updated the ESP32 platform the firmware is built on (Arduino core 3.3.7 to 3.3.13), with network and web server fixes

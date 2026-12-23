@@ -186,7 +186,7 @@ struct Config
     PanelGeometry geometry;
     int panelRows;          // DERIVED from `geometry`; kept so downstream code and NVS keep meaning
     char lineColorMap[256]; // Line color mappings (format: "A=GREEN,B=YELLOW,9*=CYAN")
-    char platformSymbolMap[256]; // Platform-to-arrow mappings (format: "B=3,ID:U693Z2P=7")
+    char platformSymbolMap[256]; // Platform-to-arrow mappings (format: "B=3:RED,ID:U693Z2P=7", color optional, default cyan)
     char city[16];          // Transit city: "Prague" or "Berlin"
     char language[8];       // Display language: "en", "cs", "de"
     bool debugMode;         // Enable verbose HTTP/API logging on Serial

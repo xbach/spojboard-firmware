@@ -128,7 +128,7 @@ static String buildPlatformSymbolsTable(const Config* config)
 
     html += "<div class='form-group'>";
     html += "<div class='form-group-title'>Platform Symbols</div>";
-    html += "<div class='help-text' style='margin-bottom:10px;'>Map platform values or stop IDs (prefix ID:) to directional arrows. Requires \"Show platform number\" enabled.</div>";
+    html += "<div class='help-text' style='margin-bottom:10px;'>Map platform values or stop IDs (prefix ID:) to directional arrows. Each arrow has its own color. Requires \"Show platform number\" enabled.</div>";
 
     String symbolMap = String(config->platformSymbolMap);
     bool hasRows = symbolMap.length() > 0;
@@ -137,6 +137,7 @@ static String buildPlatformSymbolsTable(const Config* config)
     html += "<thead><tr>";
     html += "<th>Match</th>";
     html += "<th>Direction</th>";
+    html += "<th>Color</th>";
     html += "<th class='center'>Action</th>";
     html += "</tr></thead>";
     html += "<tbody id='platformSymbolsTableBody'>";
@@ -157,8 +158,16 @@ static String buildPlatformSymbolsTable(const Config* config)
             {
                 String match = pair.substring(0, equalIdx);
                 String dir = pair.substring(equalIdx + 1);
+                String storedColor = "";
+                int colonIdx = dir.indexOf(':');
+                if (colonIdx != -1)
+                {
+                    storedColor = dir.substring(colonIdx + 1);
+                    dir = dir.substring(0, colonIdx);
+                }
                 match.trim();
                 dir.trim();
+                storedColor.trim();
 
                 html += "<tr>";
                 html += "<td><input type='text' class='symbol-match' value='";
@@ -181,6 +190,28 @@ static String buildPlatformSymbolsTable(const Config* config)
                 }
 
                 html += "</select></td>";
+                html += "<td><select class='symbol-color'>";
+
+                const char* colors[] = {"RED", "GREEN", "BLUE", "YELLOW", "ORANGE", "PURPLE", "CYAN", "WHITE"};
+                const char* selectedColor = "CYAN"; // Also what the panel draws for a missing or unknown color
+                for (const char* color : colors)
+                {
+                    if (storedColor.equalsIgnoreCase(color))
+                        selectedColor = color;
+                }
+                for (const char* color : colors)
+                {
+                    html += "<option value='";
+                    html += color;
+                    html += "'";
+                    if (strcmp(color, selectedColor) == 0)
+                        html += " selected";
+                    html += ">";
+                    html += color;
+                    html += "</option>";
+                }
+
+                html += "</select></td>";
                 html += "<td class='center'><button type='button' class='delete-btn' "
                         "onclick='deletePlatformSymbolRow(this)'>&#x2715;</button></td>";
                 html += "</tr>";
@@ -192,7 +223,7 @@ static String buildPlatformSymbolsTable(const Config* config)
     else
     {
         html += "<tr id='symbolEmptyState'>";
-        html += "<td colspan='3' style='text-align:center;color:#666;padding:20px;'>";
+        html += "<td colspan='4' style='text-align:center;color:#666;padding:20px;'>";
         html += "No platform symbols configured. Click \"+ Add Symbol\" to add one.";
         html += "</td></tr>";
     }

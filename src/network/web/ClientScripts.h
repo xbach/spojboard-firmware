@@ -506,8 +506,9 @@ function addPlatformSymbolRow() {
 
     var row = tbody.insertRow();
     var dirOptions = '<option value="1">1 - \u2191 N</option><option value="2">2 - \u2197 NE</option><option value="3">3 - \u2192 E</option><option value="4">4 - \u2198 SE</option><option value="5">5 - \u2193 S</option><option value="6">6 - \u2199 SW</option><option value="7">7 - \u2190 W</option><option value="8">8 - \u2196 NW</option>';
-    // Safe: dirOptions is a static string with no user input; innerHTML is used for consistent structure with existing patterns (see addLineColorRow)
-    row.innerHTML = '<td><input type="text" class="symbol-match" placeholder="B or ID:U693Z2P"></td><td><select class="symbol-dir">' + dirOptions + '</select></td><td class="center"><button type="button" class="delete-btn" onclick="deletePlatformSymbolRow(this)">Delete</button></td>';
+    var colorOptions = '<option value="RED">RED</option><option value="GREEN">GREEN</option><option value="BLUE">BLUE</option><option value="YELLOW">YELLOW</option><option value="ORANGE">ORANGE</option><option value="PURPLE">PURPLE</option><option value="CYAN" selected>CYAN</option><option value="WHITE">WHITE</option>';
+    // Safe: dirOptions and colorOptions are static strings with no user input; innerHTML is used for consistent structure with existing patterns (see addLineColorRow)
+    row.innerHTML = '<td><input type="text" class="symbol-match" placeholder="B or ID:U693Z2P"></td><td><select class="symbol-dir">' + dirOptions + '</select></td><td><select class="symbol-color">' + colorOptions + '</select></td><td class="center"><button type="button" class="delete-btn" onclick="deletePlatformSymbolRow(this)">Delete</button></td>';
 }
 
 function deletePlatformSymbolRow(btn) {
@@ -519,7 +520,7 @@ function deletePlatformSymbolRow(btn) {
         var emptyRow = tbody.insertRow();
         emptyRow.id = 'symbolEmptyState';
         var cell = emptyRow.insertCell(0);
-        cell.colSpan = 3;
+        cell.colSpan = 4;
         cell.style.textAlign = 'center';
         cell.style.color = '#666';
         cell.style.padding = '20px';
@@ -537,9 +538,12 @@ function serializePlatformSymbols() {
     rows.forEach(function(row) {
         var matchInput = row.querySelector('.symbol-match');
         var dirSelect = row.querySelector('.symbol-dir');
+        var colorSelect = row.querySelector('.symbol-color');
 
-        if (matchInput && dirSelect && matchInput.value.trim()) {
-            pairs.push(matchInput.value.trim() + '=' + dirSelect.value);
+        if (matchInput && dirSelect && colorSelect && matchInput.value.trim()) {
+            // CYAN is the default and is left out, so a map without colors is saved unchanged
+            var color = colorSelect.value === 'CYAN' ? '' : ':' + colorSelect.value;
+            pairs.push(matchInput.value.trim() + '=' + dirSelect.value + color);
         }
     });
 
@@ -804,6 +808,10 @@ document.addEventListener('DOMContentLoaded', function() {
             }
             if ((activeTabName === 'display' || isApMode) && typeof serializePlatformSymbols === 'function') {
                 var symData = serializePlatformSymbols();
+                // The device stores 255 bytes (Config::platformSymbolMap) and cuts the rest without an error
+                if (new TextEncoder().encode(symData).length > 255) {
+                    throw new Error('Too many platform symbols to save. Remove a row or shorten a match.');
+                }
                 var symInput = document.getElementById('platformSymbolMapData');
                 if (symInput) symInput.value = symData;
             }

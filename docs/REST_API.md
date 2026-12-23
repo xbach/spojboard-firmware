@@ -117,6 +117,17 @@ to do it drifted: `weather_refresh` rendered as `min=5 max=120` while saves were
 to 10-60, so the form advertised a range it refused to keep. Values outside a range are clamped, not
 rejected; the response is still `200`.
 
+**`platform_symbol_map`** is a comma-separated list of `<match>=<1-8>[:<COLOR>]` entries, for example
+`B=3:RED,ID:U693Z2P=7`.
+
+- `<match>` is a platform value, or a stop ID with the prefix `ID:` (in capitals). Otherwise case does
+  not matter. Platform values are matched first, then stop IDs.
+- `1` to `8` is the arrow, clockwise from north: `1` N, `2` NE, `3` E, `4` SE, `5` S, `6` SW, `7` W,
+  `8` NW. If the first character after `=` is not `1` to `8`, the entry is skipped.
+- `<COLOR>` is optional: `RED`, `GREEN`, `BLUE`, `YELLOW`, `ORANGE`, `PURPLE`, `CYAN` or `WHITE`. With no
+  color, or an unknown one, the arrow is cyan. Do not put spaces in an entry: `B=3: RED` draws cyan.
+- The device stores 255 bytes. It cuts a longer map without an error. The web page refuses to send one.
+
 **`panel_geom`** names the panel ARRANGEMENT, not the pixel size — two of the three are 128×64.
 It sits on the **hardware** tab with the wiring: both describe the attached panels rather than what
 is drawn on them, both are read only at boot, so changing both costs one reboot instead of two. It is

@@ -178,7 +178,7 @@ SpojBoard expects a JSON object with a `"departures"` array:
 
 **Field Notes:**
 - `eta` and `dep`: Only one is required based on ETA mode selection
-- `plt`: Optional, rendered as a directional arrow when **Show Platform** is enabled (mapped via `platformSymbolMap`)
+- `plt`: Optional, rendered as a directional arrow when **Show Platform** is enabled (mapped via `platformSymbolMap`, which also sets the arrow's color; cyan by default)
 - `ac`: Optional, shows a cyan asterisk `*` on display if `true`
 - Additional fields in JSON are ignored
 

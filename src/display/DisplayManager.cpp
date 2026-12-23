@@ -1,4 +1,5 @@
 #include "DisplayManager.h"
+#include "PlatformSymbol.h"
 #include "../utils/TimeUtils.h"
 #include "../utils/gfxlatin2.h"
 #include <WiFi.h>
@@ -349,73 +350,6 @@ void DisplayManager::setBrightness(int brightness)
     }
 }
 
-// Match platform value or stop ID against platformSymbolMap config string
-// Returns direction digit ('1'-'8') or '\0' if no match
-static char getPlatformSymbol(const char* platform, const char* stopId, const char* symbolMap)
-{
-    if (!symbolMap || symbolMap[0] == '\0')
-        return '\0';
-
-    char mapCopy[256];
-    strlcpy(mapCopy, symbolMap, sizeof(mapCopy));
-
-    // Pass 1: Check platform value matches (non-ID: prefixed entries)
-    if (platform && platform[0] != '\0')
-    {
-        char* token = strtok(mapCopy, ",");
-        while (token != nullptr)
-        {
-            char* equals = strchr(token, '=');
-            if (equals)
-            {
-                *equals = '\0';
-                const char* key = token;
-                const char* value = equals + 1;
-
-                // Skip ID: prefixed entries in first pass
-                if (strncmp(key, "ID:", 3) != 0)
-                {
-                    if (strcasecmp(platform, key) == 0)
-                    {
-                        if (value[0] >= '1' && value[0] <= '8')
-                            return value[0];
-                    }
-                }
-            }
-            token = strtok(nullptr, ",");
-        }
-    }
-
-    // Pass 2: Check stop ID matches (ID: prefixed entries)
-    if (stopId && stopId[0] != '\0')
-    {
-        strlcpy(mapCopy, symbolMap, sizeof(mapCopy));
-        char* token = strtok(mapCopy, ",");
-        while (token != nullptr)
-        {
-            char* equals = strchr(token, '=');
-            if (equals)
-            {
-                *equals = '\0';
-                const char* key = token;
-                const char* value = equals + 1;
-
-                if (strncmp(key, "ID:", 3) == 0)
-                {
-                    if (strcasecmp(stopId, key + 3) == 0)
-                    {
-                        if (value[0] >= '1' && value[0] <= '8')
-                            return value[0];
-                    }
-                }
-            }
-            token = strtok(nullptr, ",");
-        }
-    }
-
-    return '\0';
-}
-
 DestLayout DisplayManager::calcDestLayout(const Departure &dep)
 {
     DestLayout layout;
@@ -432,9 +366,14 @@ DestLayout DisplayManager::calcDestLayout(const Departure &dep)
 
     // Check for platform symbol override
     layout.symbolChar = '\0';
+    layout.symbolColor = COLOR_CYAN;
     if (platformEnabled && config->platformSymbolMap[0] != '\0')
     {
-        layout.symbolChar = getPlatformSymbol(dep.platform, dep.sourceStopId, config->platformSymbolMap);
+        const PlatformSymbol symbol = findPlatformSymbol(dep.platform, dep.sourceStopId, config->platformSymbolMap);
+        layout.symbolChar = symbol.glyph;
+        layout.symbolColor = parseColorName(symbol.color);
+        if (layout.symbolColor == 0)
+            layout.symbolColor = COLOR_CYAN; // No color, or one this firmware does not know
     }
 
     // Calculate space reserved for platform (if enabled and present)
@@ -629,7 +568,7 @@ void DisplayManager::drawDeparture(int row, const Departure &dep)
             gfx->getTextBounds(symBuf, 0, 0, &px1, &py1, &pw, &ph);
             int platformX = platformAnchor - pw - 1 - px1;
 
-            gfx->setTextColor(COLOR_CYAN);
+            gfx->setTextColor(destLayout.symbolColor);
             gfx->setCursor(platformX, y + this->layout.rowHeight - 1);
             gfx->print(symBuf);
         }
