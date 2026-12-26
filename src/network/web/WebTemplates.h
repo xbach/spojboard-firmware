@@ -396,6 +396,29 @@ inline const char HTML_HEADER[] PROGMEM = R"rawliteral(
                 padding: 16px;
             }
         }
+        /* Four columns do not fit on a phone: arrow and color move below the match. */
+        @media (max-width: 600px) {
+            .symbol-table thead {
+                display: none;
+            }
+            .symbol-table tr:not(#symbolEmptyState) {
+                display: grid;
+                grid-template-columns: 1fr 1fr 44px;
+                padding: 4px 0;
+                border-bottom: 1px solid #222;
+            }
+            .symbol-table tr:not(#symbolEmptyState) td {
+                padding: 4px;
+                border-bottom: none;
+            }
+            .symbol-table td:first-child {
+                grid-column: 1 / 3;
+            }
+            .symbol-table td.center {
+                grid-area: 1 / 3;
+                align-self: center;
+            }
+        }
         @media (max-width: 400px) {
             .content, .tab-content {
                 padding: 12px;

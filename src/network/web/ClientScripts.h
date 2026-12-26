@@ -411,7 +411,7 @@ function addLineColorRow() {
     if (emptyState) { emptyState.remove(); }
 
     const row = tbody.insertRow();
-    row.innerHTML = '<td><input type=\"text\" class=\"line-input\" placeholder=\"Line number\"></td><td><select class=\"color-select\"><option value=\"RED\">RED</option><option value=\"GREEN\">GREEN</option><option value=\"BLUE\">BLUE</option><option value=\"YELLOW\">YELLOW</option><option value=\"ORANGE\">ORANGE</option><option value=\"PURPLE\">PURPLE</option><option value=\"CYAN\">CYAN</option><option value=\"WHITE\">WHITE</option></select></td><td class=\"center\"><button type=\"button\" class=\"delete-btn\" onclick=\"deleteLineColorRow(this)\">Delete</button></td>';
+    row.innerHTML = '<td><input type=\"text\" class=\"line-input\" placeholder=\"Line number\"></td><td><select class=\"color-select\"><option value=\"RED\">RED</option><option value=\"GREEN\">GREEN</option><option value=\"BLUE\">BLUE</option><option value=\"YELLOW\">YELLOW</option><option value=\"ORANGE\">ORANGE</option><option value=\"PURPLE\">PURPLE</option><option value=\"CYAN\">CYAN</option><option value=\"WHITE\">WHITE</option></select></td><td class=\"center\"><button type=\"button\" class=\"delete-btn\" onclick=\"deleteLineColorRow(this)\">\u2715</button></td>';
 }
 
 function deleteLineColorRow(btn) {
@@ -508,7 +508,7 @@ function addPlatformSymbolRow() {
     var dirOptions = '<option value="1">1 - \u2191 N</option><option value="2">2 - \u2197 NE</option><option value="3">3 - \u2192 E</option><option value="4">4 - \u2198 SE</option><option value="5">5 - \u2193 S</option><option value="6">6 - \u2199 SW</option><option value="7">7 - \u2190 W</option><option value="8">8 - \u2196 NW</option>';
     var colorOptions = '<option value="RED">RED</option><option value="GREEN">GREEN</option><option value="BLUE">BLUE</option><option value="YELLOW">YELLOW</option><option value="ORANGE">ORANGE</option><option value="PURPLE">PURPLE</option><option value="CYAN" selected>CYAN</option><option value="WHITE">WHITE</option>';
     // Safe: dirOptions and colorOptions are static strings with no user input; innerHTML is used for consistent structure with existing patterns (see addLineColorRow)
-    row.innerHTML = '<td><input type="text" class="symbol-match" placeholder="B or ID:U693Z2P"></td><td><select class="symbol-dir">' + dirOptions + '</select></td><td><select class="symbol-color">' + colorOptions + '</select></td><td class="center"><button type="button" class="delete-btn" onclick="deletePlatformSymbolRow(this)">Delete</button></td>';
+    row.innerHTML = '<td><input type="text" class="symbol-match" placeholder="B or ID:U693Z2P"></td><td><select class="symbol-dir">' + dirOptions + '</select></td><td><select class="symbol-color">' + colorOptions + '</select></td><td class="center"><button type="button" class="delete-btn" onclick="deletePlatformSymbolRow(this)">\u2715</button></td>';
 }
 
 function deletePlatformSymbolRow(btn) {

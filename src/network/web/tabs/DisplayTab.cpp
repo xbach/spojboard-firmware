@@ -133,7 +133,7 @@ static String buildPlatformSymbolsTable(const Config* config)
     String symbolMap = String(config->platformSymbolMap);
     bool hasRows = symbolMap.length() > 0;
 
-    html += "<table>";
+    html += "<table class='symbol-table'>";
     html += "<thead><tr>";
     html += "<th>Match</th>";
     html += "<th>Direction</th>";
