@@ -247,7 +247,7 @@ void apiFetchTask(void* parameter)
     {
         // RACE 3 fix (TA-0225): snapshot the whole config once per iteration under
         // configMutex, then read only from `cfg` below (incl. getStopCount/fetchStop and
-        // isCityConfigured(cfg)). config's sole writer is onConfigSave in loop context;
+        // isCityConfigured(cfg)). config is written only in loop context;
         // this task is the only cross-task reader, so guarding these two edges removes the
         // torn multi-byte read. Static (.bss) — the ~2.5KB Config never lands on this
         // task's stack. Mutex held only for the memcpy, never across an HTTP fetch.

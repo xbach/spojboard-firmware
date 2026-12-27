@@ -236,25 +236,32 @@ void serviceDisplayTicks()
         signalDisplayUpdate(); // Signal Core 1 display task to render
     }
 
+    // Both tickers draw into the HUB75 buffer from loop(), so they take displayHwMutex.
+    // Zero timeout: a small redraw must not stall webServer.handleClient() for the
+    // length of a render (~100ms). The clock advances only with the lock held, so a
+    // skipped tick is tried again on the next loop() pass.
+
     // Scroll update for long destinations (runs frequently, ~50ms)
     // Only run if scrolling is enabled in config
     if (config.scrollEnabled)
     {
         static unsigned long lastScrollCheck = 0;
-        if (millis() - lastScrollCheck >= 50)
+        if (millis() - lastScrollCheck >= 50 && xSemaphoreTake(displayHwMutex, 0) == pdTRUE)
         {
             lastScrollCheck = millis();
             displayManager.updateScroll();
+            xSemaphoreGive(displayHwMutex);
         }
     }
 
     // Infotext alternation update (runs frequently, ~50ms)
     {
         static unsigned long lastInfoTextCheck = 0;
-        if (millis() - lastInfoTextCheck >= 50)
+        if (millis() - lastInfoTextCheck >= 50 && xSemaphoreTake(displayHwMutex, 0) == pdTRUE)
         {
             lastInfoTextCheck = millis();
             displayManager.updateInfoText();
+            xSemaphoreGive(displayHwMutex);
         }
     }
 

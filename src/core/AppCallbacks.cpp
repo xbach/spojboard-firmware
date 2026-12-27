@@ -31,7 +31,7 @@ void onConfigSave(const Config& newConfig, bool needsRestart, const char* tab)
 {
     // Update config. RACE 3 fix (TA-0225): the struct copy is the multi-byte write that
     // apiFetchTask's snapshot could otherwise read torn — guard it with configMutex.
-    // saveConfig (NVS write) runs outside the lock: config has no other writer, and
+    // saveConfig (NVS write) runs outside the lock: only loop context writes config, and
     // apiFetchTask only reads, so the lock is held just for the in-memory copy.
     xSemaphoreTake(configMutex, portMAX_DELAY);
     config = newConfig;
@@ -208,7 +208,9 @@ void onTickerStart()
 void onTickerStop()
 {
     tickerModeActive = false;
+    xSemaphoreTake(configMutex, portMAX_DELAY);
     config.tickerEnabled = false;
+    xSemaphoreGive(configMutex);
     saveConfig(config);
 
     awaitingDepartures = true; // Show "Loading Departures..."
@@ -239,7 +241,9 @@ void onTickerMode(bool enabled)
 
         if (!config.tickerEnabled)
         {
+            xSemaphoreTake(configMutex, portMAX_DELAY);
             config.tickerEnabled = true;
+            xSemaphoreGive(configMutex);
             saveConfig(config);
         }
 

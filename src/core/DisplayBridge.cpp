@@ -85,11 +85,6 @@ void displayRenderTask(void* parameter)
                 continue;
             }
 
-            // Stage the per-frame data (stored by value, thread-safe). These are
-            // member stores, not DMA writes, and only this task touches them.
-            displayManager.setWeatherData(&localWeather);
-            displayManager.setInfoText(localInfoText);
-
             logTimestamp();
             debugPrintln("DisplayTask: Rendering on Core 1");
 
@@ -99,6 +94,13 @@ void displayRenderTask(void* parameter)
             // the same buffer mid-render, which previously tore the frame / risked DMA
             // corruption. Priority inheritance keeps this prio-2 task from being starved.
             xSemaphoreTake(displayHwMutex, portMAX_DELAY);
+
+            // Stage the per-frame data INSIDE the lock: setInfoText() rewrites the
+            // buffer and scroll state that updateInfoText() steps through in loop()
+            // under this same lock. Neither setter takes a mutex or draws.
+            displayManager.setWeatherData(&localWeather);
+            displayManager.setInfoText(localInfoText);
+
             displayController.render(localDepartures,
                                     localDepartureCount,
                                     localNumDepartures,

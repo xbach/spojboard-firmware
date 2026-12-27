@@ -53,6 +53,18 @@ void newSessionToken(char out[SESSION_TOKEN_LEN + 1])
     esp_fill_random(random, sizeof(random));
     formatSessionToken(random, out);
 }
+
+// Working copy of the settings for a handler that changes them. STATIC, not a
+// local: Config is about 2.5 KB and the loop task has an 8 KB stack. One buffer
+// serves every handler, because each extra one costs heap that the HTTPS requests
+// need. Safe only in loop context, where one handler runs at a time: do not call
+// it from another task, or from code that a handler with a copy in use calls.
+Config& workingCopy(const Config& current)
+{
+    static Config copy;
+    copy = current;
+    return copy;
+}
 } // namespace
 
 // Static instance pointer for OTA callback
@@ -421,7 +433,7 @@ void ConfigWebServer::handleLoginPost()
     {
         // A password without a token: that write to flash was lost. Without a new
         // token the right password would never get in.
-        Config newConfig = *currentConfig;
+        Config& newConfig = workingCopy(*currentConfig);
         newSessionToken(newConfig.webToken);
         onSaveCallback(newConfig, false, "connection");
     }
@@ -477,7 +489,7 @@ void ConfigWebServer::handleSave()
     }
 
     // Create a copy of config to modify
-    Config newConfig = *currentConfig;
+    Config& newConfig = workingCopy(*currentConfig);
     bool wifiChanged = false;
     bool cityChanged = false;
     bool displaySizeChanged = false;
@@ -1103,7 +1115,7 @@ void ConfigWebServer::handleResetDisplayPins()
         return;
     }
 
-    Config newConfig = *currentConfig;
+    Config& newConfig = workingCopy(*currentConfig);
     newConfig.hwProfile.useCustomPins = false;
     newConfig.hwProfile.pins = hwCompiledDefaultPins();
     newConfig.hwProfile.order = hwDefaultRgbOrder(newConfig.geometry);
@@ -1449,14 +1461,9 @@ void ConfigWebServer::handleConfigImport()
     options.restoreGeometry = (server->arg("geometry") == "1");
     options.restoreWiring = (server->arg("wiring") == "1");
 
-    // STATIC, not a local: 2,464 bytes on an 8KB task stack, beneath WebServer's
-    // own frames, is how BeerBoard's handleSave() nearly overflowed. It lives in
-    // .bss and does not fragment the heap.
-    static Config incoming;
-
     // Start from what the device has NOW, so any field the file omits keeps its
     // current value rather than reverting to a default.
-    incoming = *currentConfig;
+    Config& incoming = workingCopy(*currentConfig);
 
     const ConfigImportResult result = configFromJson(body.c_str(), incoming, VARIANT_NAME, options);
 
@@ -2053,7 +2060,7 @@ void ConfigWebServer::handleStartTicker()
     }
 
     // Parse form data and save to config
-    Config newConfig = *currentConfig;
+    Config& newConfig = workingCopy(*currentConfig);
 
     if (server->hasArg("ticker_symbol"))
     {
@@ -2096,7 +2103,9 @@ void ConfigWebServer::handleStartTicker()
 
     // Update global config
     // Note: onSaveCallback would restart if WiFi changed, so we save directly here
+    xSemaphoreTake(configMutex, portMAX_DELAY);
     *const_cast<Config*>(currentConfig) = newConfig;
+    xSemaphoreGive(configMutex);
     saveConfig(newConfig);
 
     // Activate ticker via callback

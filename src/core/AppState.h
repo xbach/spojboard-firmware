@@ -70,9 +70,10 @@ extern SemaphoreHandle_t displayHwMutex;
 // apiFetchTask and uses static snapshot buffers). OUTER lock: taken first, released
 // last, wraps the apiDataMutex+displayMutex acquisitions inside.
 extern SemaphoreHandle_t signalMutex;
-// Guards the `config` struct between its loop-context writer (onConfigSave) and its one
-// cross-task reader (apiFetchTask's per-iteration snapshot). Leaf lock: held only for the
-// struct copy, never across an HTTP fetch or NVS write.
+// Guards the `config` struct between its loop-context writers (onConfigSave and the ticker
+// start and stop paths) and its one cross-task reader (apiFetchTask's per-iteration
+// snapshot). Leaf lock: held only for the write or the struct copy, never across an HTTP
+// fetch or NVS write.
 extern SemaphoreHandle_t configMutex;
 
 // Create all of the above mutexes (call once early in setup(), before display ops or

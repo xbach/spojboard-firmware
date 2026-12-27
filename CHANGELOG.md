@@ -29,6 +29,8 @@ All notable changes to SpojBoard firmware will be documented in this file.
 ### Fixed
 - Saving in setup mode always restarts the device, as the page says. If neither the WiFi network nor its password was entered again, it used to stay in setup mode
 - A new row in the line color or platform symbol table shows a ✕ on its delete button, not a cut-off "DEL"
+- Scrolling destinations and infotext no longer leave stray pixels when the panel redraws at the same moment
+- Saving settings needs much less stack memory, which leaves more room before a crash
 
 ## [r10] - 2026-09-02
 

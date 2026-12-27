@@ -64,7 +64,6 @@ Some code draws without `displayHwMutex`:
 | Progress of an update | `otaProgressCallback()` and `githubOtaProgressCallback()` in `network/ConfigWebServer.cpp` |
 | First image of demo mode | `handleStartDemo()` in `network/ConfigWebServer.cpp` |
 | Wi-Fi status at startup | `setup()` in `main.cpp` |
-| Scrolling destinations and infotext | `serviceDisplayTicks()` in `core/AppRuntime.cpp` |
 
 ## From request to display
 
