@@ -2,7 +2,7 @@
 
 All notable changes to SpojBoard firmware will be documented in this file.
 
-## [r11] - Unreleased
+## [r11] - 2026-12-31
 
 ### Added
 - Optional device password, off by default, on the System tab
