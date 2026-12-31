@@ -390,6 +390,7 @@ void apiFetchTask(void* parameter)
             bool incrementalPublish = (departureCount == 0) || awaitingDepartures;
 
             bool anyError = false;
+            char cycleErrorMsg[sizeof(apiErrorMsg)] = ""; // reason of the first failed stop
             char cycleStopName[64] = "";
             char cycleInfoText[TransitAPI::MAX_INFOTEXT_LEN] = "";
 
@@ -400,6 +401,8 @@ void apiFetchTask(void* parameter)
                 if (sr.hasError)
                 {
                     // Keep this stop's previous rows — a failed fetch must not blank it.
+                    if (!anyError)
+                        strlcpy(cycleErrorMsg, sr.errorMsg, sizeof(cycleErrorMsg));
                     anyError = true;
                     logTimestamp();
                     debugPrint("APIFetchTask: stop ");
@@ -456,12 +459,13 @@ void apiFetchTask(void* parameter)
                     delay(1000); // inter-stop rate limiting (hoisted from the clients)
             }
 
-            // Final publish of the complete cycle. Error flag matches the old semantics:
-            // set only when there's nothing to show (keep-stale means a cached prior cycle
-            // keeps accCount > 0 even if every stop failed this round).
-            bool cycleError = (accCount == 0);
+            // Final publish of the complete cycle. It is an error only if a stop failed AND
+            // there is nothing to show (keep-stale means a cached prior cycle keeps
+            // accCount > 0 even if every stop failed this round). Stops that answered with
+            // no departures are not an error: the panel shows "No Departures".
+            bool cycleError = anyError && (accCount == 0);
             publishDepartureSnapshot(acc, accCount, cycleStopName, cycleInfoText, cycleError,
-                                     cycleError ? "No departures" : "",
+                                     cycleErrorMsg,
                                      cfg.minDepartureTime, cfg.showMultipleTimes);
 
             logTimestamp();

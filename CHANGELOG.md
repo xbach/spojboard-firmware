@@ -31,6 +31,7 @@ All notable changes to SpojBoard firmware will be documented in this file.
 - A new row in the line color or platform symbol table shows a ✕ on its delete button, not a cut-off "DEL"
 - Scrolling destinations and infotext no longer leave stray pixels when the panel redraws at the same moment
 - Saving settings needs much less stack memory, which leaves more room before a crash
+- A stop with nothing leaving in the next two hours shows "No Departures" instead of "API Error". When a request does fail, the settings page now gives the reason
 
 ## [r10] - 2026-09-02
 
